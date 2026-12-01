@@ -1,0 +1,235 @@
+"""Document ingestion: uploads, parsing, chunking, processing status.
+
+Two ways in:
+- /extract reads a PDF in memory and returns its text, scanned pages included, for subjects
+  that still live in the browser. Nothing is stored.
+- POST /documents saves a document to an account subject and indexes it for search: the record
+  is created as the student (so RLS checks they own the subject) and the original is kept (in
+  Storage when it's set up), then the ingestion job reads scanned pages, chunks and embeds it in
+  the background and sets its status.
+"""
+
+import re
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
+from sqlalchemy import text
+
+from app.core import files, ocr
+from app.core.security import CurrentUser, get_current_user
+from app.core.usage import AIQuota
+from app.db.errors import db_errors
+from app.db.session import Sessions, UserDb, user_session
+from app.modules.documents.chunking import chunk_pages
+from app.modules.documents.ingestion import process_document
+from app.modules.documents.parsing import PdfError, extract_pdf
+
+router = APIRouter(prefix="/documents", tags=["documents"])
+
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+TEXT_SUFFIXES = (".txt", ".md", ".csv")
+
+DocumentStatus = Literal["uploaded", "processing", "completed", "failed"]
+
+
+class ExtractedDocument(BaseModel):
+    filename: str
+    page_count: int
+    empty_pages: list[int]
+    """Pages that are still empty after scanned pages were read (blank, or unreadable)."""
+    chunk_count: int
+    text: str
+    """All page text, each page introduced by a "--- Page N ---" line so answers can cite pages."""
+
+
+class StoredDocument(BaseModel):
+    id: UUID
+    subject_id: UUID
+    filename: str
+    format: Literal["pdf", "text"]
+    status: DocumentStatus
+    failure_reason: str | None
+    page_count: int | None
+    empty_pages: list[int]
+    chunk_count: int
+    created_at: datetime
+    owned: bool
+
+
+async def _read_upload(file: UploadFile) -> bytes:
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="This file is over 25 MB. Split it or compress it and try again.",
+        )
+    return data
+
+
+Format = Literal["pdf", "text"]
+
+
+async def _pages_of(data: bytes, filename: str) -> tuple[Format, list[str], list[int]]:
+    """The file's text, page by page, checked by its content rather than its name."""
+    if data.startswith(b"%PDF-"):
+        try:
+            extracted = await run_in_threadpool(extract_pdf, data)
+        except PdfError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+        return "pdf", extracted.pages, extracted.empty_pages
+    if filename.lower().endswith(TEXT_SUFFIXES):
+        return "text", [data.decode("utf-8", errors="replace")], []
+    raise HTTPException(
+        status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        detail="Upload a PDF or a text file (.txt, .md).",
+    )
+
+
+@router.post("/extract", dependencies=[AIQuota])
+async def extract_document(
+    file: UploadFile, _user: Annotated[CurrentUser, Depends(get_current_user)]
+) -> ExtractedDocument:
+    data = await _read_upload(file)
+    try:
+        extracted = await run_in_threadpool(extract_pdf, data)
+    except PdfError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+
+    pages = list(extracted.pages)
+    if extracted.empty_pages:
+        scanned = await ocr.read_scanned_pages(data, extracted.empty_pages)
+        for number, page_text in scanned.items():
+            pages[number - 1] = page_text
+    chunks = await run_in_threadpool(chunk_pages, pages)
+    text_ = "\n\n".join(
+        f"--- Page {number} ---\n{page}" for number, page in enumerate(pages, start=1) if page
+    )
+    return ExtractedDocument(
+        filename=file.filename or "document.pdf",
+        page_count=len(pages),
+        empty_pages=[number for number, page in enumerate(pages, start=1) if not page],
+        chunk_count=len(chunks),
+        text=text_,
+    )
+
+
+_SELECT = (
+    "select id, subject_id, filename, format, status, failure_reason, page_count, empty_pages, "
+    "chunk_count, created_at, user_id = (select auth.uid()) as owned from documents "
+)
+
+
+@router.post("", status_code=status.HTTP_202_ACCEPTED, dependencies=[AIQuota])
+async def upload_document(
+    subject_id: Annotated[UUID, Form()],
+    file: UploadFile,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    sessions: Sessions,
+    background: BackgroundTasks,
+) -> StoredDocument:
+    data = await _read_upload(file)
+    return await add_document(sessions, user, background, subject_id, file.filename or "", data)
+
+
+async def add_document(
+    sessions: Sessions,
+    user: CurrentUser,
+    background: BackgroundTasks,
+    subject_id: UUID,
+    filename: str,
+    data: bytes,
+) -> StoredDocument:
+    """Saves a file to a subject the student owns and indexes it in the background.
+
+    Used by uploads and by "save to my subject" from a group chat.
+    """
+    filename = filename.strip()[:200] or "document"
+    kind, pages, empty_pages = await _pages_of(data, filename)
+    if not any(page.strip() for page in pages) and not (
+        kind == "pdf" and await run_in_threadpool(ocr.has_scans, data, empty_pages)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="No text could be read from this file, and it has no scanned pages to read.",
+        )
+
+    document_id = uuid4()
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)
+    path = f"documents/{user.id}/{subject_id}/{document_id}/{safe_name}"
+    content_type = "application/pdf" if kind == "pdf" else "text/plain"
+    try:
+        stored, storage_path = await files.stash(path, data, content_type)
+    except files.StorageError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    # Committed before the background job starts, so the job always finds the row.
+    async with user_session(sessions, user) as db:
+        with db_errors():
+            row = (
+                (
+                    await db.execute(
+                        text(
+                            "insert into documents (id, subject_id, filename, storage_path, "
+                            "format, status, page_count, empty_pages, processing_started_at, "
+                            "processing_attempts) values (:id, :sid, :filename, :path, :format, "
+                            "'processing', :pages, :empty, now(), 1) "
+                            "returning id, subject_id, filename, format, status, failure_reason, "
+                            "page_count, empty_pages, chunk_count, created_at"
+                        ),
+                        {
+                            "id": document_id,
+                            "sid": subject_id,
+                            "filename": filename,
+                            "path": path,
+                            "format": kind,
+                            "pages": len(pages),
+                            "empty": empty_pages,
+                        },
+                    )
+                )
+                .mappings()
+                .one()
+            )
+            # Keep the original too, so it can be shared into a group as the file itself.
+            await db.execute(
+                text(
+                    "insert into document_files (document_id, content_type, size_bytes, data, "
+                    "storage_path) values (:id, :type, :size, :data, :storage_path)"
+                ),
+                {
+                    "id": document_id,
+                    "type": content_type,
+                    "size": len(data),
+                    "data": stored,
+                    "storage_path": storage_path,
+                },
+            )
+    background.add_task(process_document, sessions, document_id, user.id)
+    return StoredDocument(**row, owned=True)
+
+
+@router.get("")
+async def list_documents(subject_id: UUID, db: UserDb) -> list[StoredDocument]:
+    rows = await db.execute(
+        text(_SELECT + "where subject_id = :sid order by created_at desc"), {"sid": subject_id}
+    )
+    return [StoredDocument(**row) for row in rows.mappings()]
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_document(document_id: UUID, db: UserDb) -> None:
+    """Deletes the document and, through the foreign key, all its chunks and embeddings."""
+    deleted = (
+        await db.execute(
+            text("delete from documents where id = :id returning 1"), {"id": document_id}
+        )
+    ).first()
+    if deleted is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
