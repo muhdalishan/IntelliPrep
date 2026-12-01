@@ -2,7 +2,7 @@
 
 Students turn it on in Settings. The maintenance loop calls `send_due` every few minutes; a
 student gets the email once their local time is Sunday 18:00 or later and none went out in the
-last six days. It goes through the same n8n workflow as email reminders.
+last six days. It goes out through Resend when that's set up, otherwise through n8n.
 """
 
 import json
@@ -14,6 +14,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core import email as mail
 from app.core.config import get_settings
 from app.db.session import service_session
 from app.modules.notifications.channels import SIGNATURE_HEADER, Sender, post_json, sign
@@ -84,7 +85,7 @@ async def send_due(
 ) -> int:
     """Sends the weekly email to everyone it's due for. Returns how many went out."""
     settings = get_settings()
-    if not settings.n8n_webhook_url:
+    if not (settings.n8n_webhook_url or mail.email_ready()):
         return 0
     now = now or datetime.now(UTC)
     sent = 0
@@ -102,21 +103,26 @@ async def send_due(
                 .mappings()
                 .one()
             )
+            subject = "Your week on IntelliPrep"
+            message = summary(student["full_name"], dict(week))
             body = json.dumps(
                 {
                     "event": "weekly_summary",
                     "channel": "email",
                     "email": student["email"],
-                    "subject": "Your week on IntelliPrep",
-                    "text": summary(student["full_name"], dict(week)),
+                    "subject": subject,
+                    "text": message,
                 }
             ).encode()
             try:
-                response = await send(
-                    settings.n8n_webhook_url,
-                    body,
-                    {"Content-Type": "application/json", SIGNATURE_HEADER: sign(body)},
-                )
+                if mail.email_ready():
+                    response = await mail.send_email(student["email"], subject, message)
+                else:
+                    response = await send(
+                        settings.n8n_webhook_url,
+                        body,
+                        {"Content-Type": "application/json", SIGNATURE_HEADER: sign(body)},
+                    )
             except httpx.HTTPError:
                 log.warning("Weekly email for %s couldn't be sent", student["id"], exc_info=True)
                 continue

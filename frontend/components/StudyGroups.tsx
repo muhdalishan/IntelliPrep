@@ -1,5 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+
+// The meeting (and its video library) loads only when someone opens a meeting.
+const MeetingRoom = lazy(() => import('./Meeting').then(m => ({ default: m.MeetingRoom })));
 import {
   ArrowLeft, BookOpen, Search, Check, Copy, Crown, Database, Download, FolderInput, ImagePlus, Info, LogIn, LogOut, Mic,
   Paperclip, Plus, RefreshCw, Reply, SendHorizontal, Share2, SmilePlus, Trash2, Upload, Users, Video, X,
@@ -15,7 +18,6 @@ import { confirmAction, notify } from './Feedback';
 import { downloadFile, FileCard, formatSize, KIND_STYLE, mediaKind, MediaViewer, MessageMedia, fileUrl } from './GroupMedia';
 import { clock, MAX_VOICE_SECONDS, useVoiceRecorder } from '../hooks/useVoiceRecorder';
 import { useGroupLive } from '../hooks/useGroupLive';
-import { MeetingRoom } from './Meeting';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '🔥', '🙏', '✅'];
 const SAVEABLE = /^(application\/pdf|text\/(plain|markdown|csv))$/;
@@ -146,6 +148,12 @@ export const StudyGroups: React.FC<Props> = ({ subject, groupId }) => {
       if (event.type === 'message_deleted') setMessages(current => current.filter(m => m.id !== event.id));
       if (event.type === 'reactions') {
         setMessages(current => current.map(m => (m.id === event.message_id ? { ...m, reactions: event.reactions as Reaction[] } : m)));
+      }
+      if (event.type === 'transcript') {
+        // A voice note was written out: show the text under it.
+        setMessages(current => current.map(m => (m.attachments.some(a => a.id === event.attachment_id)
+          ? { ...m, attachments: m.attachments.map(a => (a.id === event.attachment_id ? { ...a, transcript: event.text as string | null, transcript_status: event.status as 'done' | 'failed' } : a)) }
+          : m)));
       }
     });
   }, [selected, live.connected, live.subscribe, fetchNew]);
@@ -884,7 +892,9 @@ export const StudyGroups: React.FC<Props> = ({ subject, groupId }) => {
       {openResource && <ResourceViewer resource={openResource.resource} from={openResource.from} onClose={() => setOpenResource(null)} />}
       {saving && <SaveToSubjectDialog title={saving.title} subjects={mySubjects} onSave={saveCopy} onClose={() => setSaving(null)} />}
       {meeting && selected && (
-        <MeetingRoom groupId={selected.id} groupName={selected.name} live={live} onClose={() => setMeeting(false)} />
+        <Suspense fallback={<div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 text-sm text-white/70">Opening the meeting…</div>}>
+          <MeetingRoom groupId={selected.id} groupName={selected.name} live={live} onClose={() => setMeeting(false)} />
+        </Suspense>
       )}
       {sharing && selected && (
         <SharePicker

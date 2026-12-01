@@ -4,10 +4,9 @@ Each open group page keeps one WebSocket to /groups/{id}/live. The first message
 {"type": "auth", "token": "<Supabase access token>"} (sent as a message, not in the URL, so it
 never lands in access logs); the server checks the token and that the student is a member.
 
-Meetings are WebRTC calls between the members' browsers. Audio and video go browser to browser;
-the server only keeps who is in the call and relays the connection setup ("signal" messages:
-offers, answers and network candidates) between two participants. A newcomer offers a
-connection to everyone already in the call.
+Meetings: audio and video run on Daily (see app/core/daily.py). This hub keeps who is in the
+group's call (for the Join banner and the people list), raised hands and reactions, and hands each
+participant a token for the group's private Daily room.
 
 State lives in this process. The API runs as one instance; several instances would need a shared
 bus (Postgres LISTEN/NOTIFY or Redis) for `publish`.
@@ -20,9 +19,11 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.core import daily
 from app.core.config import get_settings
 from app.core.security import CurrentUser, dev_user, get_current_user, user_from_token
 from app.db.session import get_sessionmaker, user_session
@@ -179,11 +180,6 @@ async def _handle(group_id: str, room: Room, me: Connection, event: dict[str, An
         await hub.publish(group_id, hub.call_state(room))
     elif kind == "call_leave":
         await hub.leave_call(group_id, room, me.id)
-    elif kind == "signal":
-        # Connection setup between two people in the call, passed through untouched.
-        target = room.connections.get(str(event.get("to")))
-        if target and me.id in room.call:
-            await hub._send(target, {"type": "signal", "from": me.id, "data": event.get("data")})
     elif kind == "reaction_burst" and me.id in room.call:
         # A quick emoji shown over a participant's video, like in Meet.
         emoji = str(event.get("emoji", ""))[:8]
@@ -230,21 +226,41 @@ async def live(socket: WebSocket, group_id: UUID) -> None:
             hub.rooms.pop(key, None)
 
 
-@router.get("/meeting/ice-servers")
-async def ice_servers(
-    _user: Annotated[CurrentUser, Depends(get_current_user)],
-) -> dict[str, list[dict[str, Any]]]:
-    """Where browsers find each other for meetings: public STUN, plus TURN when configured."""
-    settings = get_settings()
-    servers: list[dict[str, Any]] = [
-        {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}
-    ]
-    if settings.turn_urls and settings.turn_username:
-        servers.append(
-            {
-                "urls": settings.turn_urls,
-                "username": settings.turn_username,
-                "credential": settings.turn_credential,
-            }
+class MeetingPassIn(BaseModel):
+    connection: str = Field(min_length=1, max_length=40)
+
+
+class MeetingPassOut(BaseModel):
+    url: str
+    token: str
+
+
+@router.post("/{group_id}/meeting/pass")
+async def meeting_pass(
+    group_id: UUID,
+    body: MeetingPassIn,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> MeetingPassOut:
+    """A token to join the group's video room, for a member connected to the group's live page."""
+    room = hub.rooms.get(str(group_id))
+    me = room.connections.get(body.connection) if room else None
+    if me is None or me.user_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Open the group first, then join the meeting.",
         )
-    return {"ice_servers": servers}
+    try:
+        granted = await daily.meeting_pass(group_id, me.id, me.name)
+    except daily.MeetingsUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+    return MeetingPassOut(url=granted.url, token=granted.token)
+
+
+@router.get("/meeting/status")
+async def meeting_status(
+    _user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> dict[str, bool]:
+    """Whether video meetings are set up on this server."""
+    return {"enabled": daily.enabled()}

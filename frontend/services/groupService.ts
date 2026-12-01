@@ -39,6 +39,9 @@ export interface GroupAttachment {
   filename: string;
   content_type: string;
   size_bytes: number;
+  /** Voice notes: written out in the background after posting. */
+  transcript?: string | null;
+  transcript_status?: 'pending' | 'done' | 'failed' | null;
 }
 
 export interface ReplyRef {
@@ -132,8 +135,12 @@ export const saveToSubject = (groupId: string, messageId: number, subjectId: str
     attachment_id: attachmentId ?? null,
   });
 
-export const iceServers = () =>
-  apiFetch<{ ice_servers: RTCIceServer[] }>("/groups/meeting/ice-servers").then(r => r.ice_servers);
+/** Whether video meetings are set up on the server (they need a Daily key). */
+export const meetingStatus = () => apiFetch<{ enabled: boolean }>("/groups/meeting/status");
+
+/** A short-lived pass into the group's private video room, for this live connection. */
+export const meetingPass = (groupId: string, connection: string) =>
+  post<{ url: string; token: string }>(`/groups/${groupId}/meeting/pass`, { connection });
 
 export const listShareables = (groupId: string) => apiFetch<Shareable[]>(`/groups/${groupId}/shareables`);
 export const shareResource = (groupId: string, kind: ResourceKind, id: string, comment = "") =>

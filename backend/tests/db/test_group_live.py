@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from starlette.websockets import WebSocketDisconnect
 
-from app.core import llm
+from app.core import daily, llm
 from app.core.config import get_settings
 from app.core.security import CurrentUser, get_current_user
 from app.db.session import get_sessionmaker, get_user_db, user_session
@@ -77,8 +77,14 @@ def post(client, gid, who, body, **extra):
 def test_replies_show_what_they_answer(client, group) -> None:
     gid, alice, bob, _ = group
     question = post(client, gid, alice, "Is Dijkstra greedy?")
-    answer = post(client, gid, bob, "Yes, it always takes the closest node.", reply_to=question["id"])
-    assert answer["reply_to"] == {"id": question["id"], "author": "Alice", "excerpt": "Is Dijkstra greedy?"}
+    answer = post(
+        client, gid, bob, "Yes, it always takes the closest node.", reply_to=question["id"]
+    )
+    assert answer["reply_to"] == {
+        "id": question["id"],
+        "author": "Alice",
+        "excerpt": "Is Dijkstra greedy?",
+    }
     listed = client.get(f"/api/groups/{gid}/messages", headers=alice["h"]).json()
     assert listed[-1]["reply_to"]["excerpt"] == "Is Dijkstra greedy?"
 
@@ -93,7 +99,9 @@ def test_replies_must_be_in_the_same_group(client, group, people) -> None:
     other = client.post("/api/groups", json={"name": "Other"}, headers=alice["h"]).json()
     elsewhere = post(client, other["id"], alice, "hi")
     response = client.post(
-        f"/api/groups/{gid}/messages", json={"body": "x", "reply_to": elsewhere["id"]}, headers=alice["h"]
+        f"/api/groups/{gid}/messages",
+        json={"body": "x", "reply_to": elsewhere["id"]},
+        headers=alice["h"],
     )
     assert response.status_code == 422
 
@@ -108,7 +116,9 @@ def test_reactions_toggle_and_only_members_react(client, group) -> None:
     both = client.post(url, json={"emoji": "👍"}, headers=alice["h"]).json()
     assert both[0]["user_ids"] == [bob["id"], alice["id"]]
     # Reacting again with the same emoji takes it back.
-    assert client.post(url, json={"emoji": "👍"}, headers=bob["h"]).json()[0]["user_ids"] == [alice["id"]]
+    assert client.post(url, json={"emoji": "👍"}, headers=bob["h"]).json()[0]["user_ids"] == [
+        alice["id"]
+    ]
     assert client.post(url, json={"emoji": "👍"}, headers=carol["h"]).status_code in (403, 404)
     listed = client.get(f"/api/groups/{gid}/messages", headers=bob["h"]).json()
     assert listed[0]["reactions"] == [{"emoji": "👍", "user_ids": [alice["id"]]}]
@@ -143,17 +153,37 @@ def test_save_a_shared_deck_quiz_and_summary(client, group, db) -> None:
     gid, alice, bob, _ = group
     mine = subject(client, bob)
     deck = share_message(
-        client, gid, alice,
-        {"kind": "deck", "title": "Graphs", "cards": [{"front": "BFS", "back": "Uses a queue"}]}, db,
+        client,
+        gid,
+        alice,
+        {"kind": "deck", "title": "Graphs", "cards": [{"front": "BFS", "back": "Uses a queue"}]},
+        db,
     )
     quiz = share_message(
-        client, gid, alice,
-        {"kind": "quiz", "title": "Graphs quiz", "questions": [{
-            "question": "BFS uses?", "options": ["Stack", "Queue", "Heap", "Tree"],
-            "correct_index": 1, "explanation": "FIFO order", "topic": "BFS"}]}, db,
+        client,
+        gid,
+        alice,
+        {
+            "kind": "quiz",
+            "title": "Graphs quiz",
+            "questions": [
+                {
+                    "question": "BFS uses?",
+                    "options": ["Stack", "Queue", "Heap", "Tree"],
+                    "correct_index": 1,
+                    "explanation": "FIFO order",
+                    "topic": "BFS",
+                }
+            ],
+        },
+        db,
     )
     summary = share_message(
-        client, gid, alice, {"kind": "summary", "title": "Graphs in brief", "content": "BFS and DFS."}, db
+        client,
+        gid,
+        alice,
+        {"kind": "summary", "title": "Graphs in brief", "content": "BFS and DFS."},
+        db,
     )
     for message, kind in ((deck, "deck"), (quiz, "quiz"), (summary, "summary")):
         saved = client.post(
@@ -177,7 +207,16 @@ def test_save_a_shared_pdf_to_a_subject(client, group, ai) -> None:
     mine = subject(client, bob)
     sent = client.post(
         f"/api/groups/{gid}/messages/files",
-        files=[("files", ("heaps.pdf", make_pdf([["Heaps keep the smallest key on top."]]), "application/pdf"))],
+        files=[
+            (
+                "files",
+                (
+                    "heaps.pdf",
+                    make_pdf([["Heaps keep the smallest key on top."]]),
+                    "application/pdf",
+                ),
+            )
+        ],
         headers=alice["h"],
     ).json()
     saved = client.post(
@@ -193,11 +232,15 @@ def test_save_a_shared_pdf_to_a_subject(client, group, ai) -> None:
 def test_saving_needs_your_own_subject_and_membership(client, group, db) -> None:
     gid, alice, bob, carol = group
     alices = subject(client, alice)
-    summary = share_message(client, gid, alice, {"kind": "summary", "title": "S", "content": "C"}, db)
+    summary = share_message(
+        client, gid, alice, {"kind": "summary", "title": "S", "content": "C"}, db
+    )
     url = f"/api/groups/{gid}/messages/{summary['id']}/save"
     assert client.post(url, json={"subject_id": alices["id"]}, headers=bob["h"]).status_code == 404
     carols = subject(client, carol)
-    assert client.post(url, json={"subject_id": carols["id"]}, headers=carol["h"]).status_code == 404
+    assert (
+        client.post(url, json={"subject_id": carols["id"]}, headers=carol["h"]).status_code == 404
+    )
 
 
 # Live connection -------------------------------------------------------------------------
@@ -220,7 +263,7 @@ def test_only_members_can_connect(client, group) -> None:
     assert closed.value.code == 4401
 
 
-def test_presence_messages_typing_and_a_meeting(client, group) -> None:
+def test_presence_messages_typing_and_a_meeting(client, group, monkeypatch) -> None:
     gid, alice, bob, _ = group
     url = f"/api/groups/{gid}/live"
     with client.websocket_connect(url) as a, client.websocket_connect(url) as b:
@@ -240,7 +283,7 @@ def test_presence_messages_typing_and_a_meeting(client, group) -> None:
         b.send_json({"type": "typing"})
         assert receive_until(a, "typing")["name"] == "Bob"
 
-        # Alice starts a meeting; Bob sees it and joins; connection setup is relayed.
+        # Alice starts a meeting; Bob sees it and joins with a pass to the group's video room.
         a.send_json({"type": "call_join", "mic": True, "cam": False})
         state = receive_until(b, "call")
         assert state["active"] and state["started_by"] == "Alice"
@@ -249,9 +292,23 @@ def test_presence_messages_typing_and_a_meeting(client, group) -> None:
         state = receive_until(a, "call")
         while len(state["participants"]) < 2:
             state = receive_until(a, "call")
-        b.send_json({"type": "signal", "to": me_a, "data": {"sdp": "offer"}})
-        relayed = receive_until(a, "signal")
-        assert relayed == {"type": "signal", "from": me_b, "data": {"sdp": "offer"}}
+        passes: list[tuple] = []
+
+        async def fake_pass(group_id, participant, name):
+            passes.append((str(group_id), participant, name))
+            return daily.MeetingPass(url="https://x.daily.co/ip-room", token="tok")  # noqa: S106
+
+        monkeypatch.setattr(daily, "meeting_pass", fake_pass)
+        granted = client.post(
+            f"/api/groups/{gid}/meeting/pass", json={"connection": me_b}, headers=bob["h"]
+        )
+        assert granted.json() == {"url": "https://x.daily.co/ip-room", "token": "tok"}
+        assert passes == [(gid, me_b, "Bob")]
+        # A pass is only for your own connection to this group.
+        stolen = client.post(
+            f"/api/groups/{gid}/meeting/pass", json={"connection": me_a}, headers=bob["h"]
+        )
+        assert stolen.status_code == 403
 
         b.send_json({"type": "call_update", "hand": True})
         state = receive_until(a, "call")
@@ -262,8 +319,16 @@ def test_presence_messages_typing_and_a_meeting(client, group) -> None:
         assert receive_until(a, "call_left")["connection"] == me_b
 
 
-def test_meeting_servers_need_sign_in(client, group) -> None:
-    _, alice, _, _ = group
-    assert client.get("/api/groups/meeting/ice-servers").status_code == 401
-    servers = client.get("/api/groups/meeting/ice-servers", headers=alice["h"]).json()
-    assert servers["ice_servers"][0]["urls"][0].startswith("stun:")
+def test_meetings_say_when_they_are_not_set_up(client, group, monkeypatch) -> None:
+    gid, alice, _, _ = group
+    monkeypatch.setattr(get_settings(), "daily_api_key", "")
+    assert client.get("/api/groups/meeting/status").status_code == 401
+    assert client.get("/api/groups/meeting/status", headers=alice["h"]).json() == {"enabled": False}
+    with client.websocket_connect(f"/api/groups/{gid}/live") as a:
+        a.send_json({"type": "auth", "token": alice["token"]})
+        me = receive_until(a, "welcome")["connection"]
+        missing = client.post(
+            f"/api/groups/{gid}/meeting/pass", json={"connection": me}, headers=alice["h"]
+        )
+        assert missing.status_code == 503
+        assert "aren't set up" in missing.json()["detail"]

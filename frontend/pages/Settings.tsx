@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Moon, Sun, Bell, AudioLines, User, ShieldAlert, Target } from 'lucide-react';
+import { Camera, Moon, Sun, Bell, AudioLines, User, ShieldAlert, Target, CalendarDays } from 'lucide-react';
+import { CalendarLink } from '../components/CalendarLink';
 import { AppShell } from '../components/AppShell';
 import { useTheme } from '../services/theme';
 import { Button, Card, Input, cn } from '../components/UIComponents';
@@ -23,13 +24,14 @@ const Section: React.FC<{ icon: React.ElementType; title: string; description?: 
   </section>
 );
 
-type TabId = 'profile' | 'goal' | 'appearance' | 'nova' | 'notifications' | 'account';
+type TabId = 'profile' | 'goal' | 'appearance' | 'nova' | 'notifications' | 'calendar' | 'account';
 const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: 'profile', label: 'Profile', icon: User },
   { id: 'goal', label: 'Study goal', icon: Target },
   { id: 'appearance', label: 'Appearance', icon: Sun },
   { id: 'nova', label: 'Nova', icon: AudioLines },
   { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'account', label: 'Account and data', icon: ShieldAlert },
 ];
 
@@ -368,13 +370,13 @@ export const Settings: React.FC = () => {
         </div>
 
         <div id="settings-nova" data-section="nova" className="scroll-mt-6 [&:first-child>section]:border-t-0 [&:first-child>section]:pt-0">
-        <Section icon={AudioLines} title="Nova, your study assistant" description={speechSupported ? undefined : 'Voice needs Chrome or Edge. You can still type to Nova.'}>
+        <Section icon={AudioLines} title="Nova, your study assistant" description={speechSupported ? undefined : 'Tap the mic to talk to Nova. The “Hey Nova” wake word needs Chrome, Edge or Safari.'}>
           <Row label="Assistant name" hint="You wake it by saying “Hey” and this name.">
             <Input value={novaName} maxLength={20} className="w-40"
               onChange={e => setNovaName(e.target.value.replace(/[^a-zA-Z ]/g, ''))}
               onBlur={() => saveNova({ name: novaName })} />
           </Row>
-          <Row label={`Listen for “Hey ${novaName || 'Nova'}”`} hint="Keeps the microphone on while IntelliPrep is open. Chrome sends speech to Google to turn it into text.">
+          <Row label={`Listen for “Hey ${novaName || 'Nova'}”`} hint="Keeps the microphone on while IntelliPrep is open, listening only for the name (Chrome sends that to Google). What you say after it goes to IntelliPrep's AI to be written out.">
             <Toggle label="Wake word" checked={wake} disabled={!speechSupported} onChange={value => { setWake(value); saveNova({ wake: value }); }} />
           </Row>
           <Row label="Speak replies out loud" hint="When you talk to Nova, it answers out loud. Typed questions get written answers.">
@@ -430,6 +432,12 @@ export const Settings: React.FC = () => {
               ? <span className="text-xs text-slate-500">Not set up on this server yet</span>
               : <Toggle label="Weekly email" checked={prefs?.weekly_email ?? false} disabled={!prefs} onChange={setWeeklyEmail} />}
           </Row>
+        </Section>
+        </div>
+
+        <div id="settings-calendar" data-section="calendar" className="scroll-mt-6 [&:first-child>section]:border-t-0 [&:first-child>section]:pt-0">
+        <Section icon={CalendarDays} title="Calendar" description="Your exam dates, classes and reminders, in the calendar you already use.">
+          <CalendarLink />
         </Section>
         </div>
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { arrivedFromEmail, needsNewPassword, realAccounts, sendPasswordReset, setNewPassword, signIn, signInWithGoogle, signUp, useAuth } from '../services/authService';
 import { Link, useNavigate } from 'react-router-dom';
 import { Card, Button, Input } from '../components/UIComponents';
+import { Turnstile, TURNSTILE_SITE_KEY } from '../components/Turnstile';
 import {
   BookOpen, BrainCircuit, Users, CheckSquare, Layers, FileText,
   ArrowRight, Shield, Clock, Flame, CheckCircle, GraduationCap,
@@ -44,6 +45,12 @@ export const Auth: React.FC = () => {
     if (arrivedFromEmail()) navigate('/dashboard');
   }, [signedIn, settingPassword, navigate]);
 
+  // Bot check (Cloudflare Turnstile) for real accounts, when it's set up.
+  const needsCheck = Boolean(TURNSTILE_SITE_KEY) && realAccounts && !settingPassword;
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [checkRound, setCheckRound] = useState(0);
+  const resetCheck = () => { setCaptcha(null); setCheckRound(n => n + 1); };
+
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -57,7 +64,9 @@ export const Auth: React.FC = () => {
         navigate('/dashboard');
         return;
       }
-      const result = isLogin ? await signIn(email, password) : await signUp(userName, email, password);
+      if (needsCheck && !captcha) { setMessage({ kind: 'error', text: 'Please wait a moment for the security check, then try again.' }); return; }
+      const result = isLogin ? await signIn(email, password, captcha) : await signUp(userName, email, password, captcha);
+      resetCheck(); // each check token works once
       if (!result.ok) { setMessage({ kind: 'error', text: result.error ?? 'Something went wrong. Try again.' }); return; }
       if (result.needsConfirmation) {
         setMessage({ kind: 'info', text: `We sent a confirmation link to ${email.trim()}. Open it, then sign in.` });
@@ -75,8 +84,10 @@ export const Auth: React.FC = () => {
     setSoonNotice(null);
     if (!realAccounts) { setSoonNotice('Password reset by email works once accounts are connected.'); return; }
     if (!email.trim()) { setMessage({ kind: 'error', text: 'Type your email above, then press Forgot password again.' }); return; }
+    if (needsCheck && !captcha) { setMessage({ kind: 'error', text: 'Please wait a moment for the security check, then try again.' }); return; }
     setBusy(true);
-    const result = await sendPasswordReset(email);
+    const result = await sendPasswordReset(email, captcha);
+    resetCheck();
     setBusy(false);
     setMessage(result.ok
       ? { kind: 'info', text: `If ${email.trim()} has an account, a reset link is on its way.` }
@@ -697,6 +708,8 @@ export const Auth: React.FC = () => {
                   className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs py-2.5 px-3.5 rounded-xl text-slate-850 dark:text-white outline-none focus:border-[#14b8a6] focus:ring-1 focus:ring-[#14b8a6] transition-all"
                 />
               </div>
+
+              {needsCheck && <Turnstile key={`${checkRound}-${isLogin}`} onToken={setCaptcha} className="flex justify-center" />}
 
               <button
                 type="submit"

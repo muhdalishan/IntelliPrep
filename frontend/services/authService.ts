@@ -102,7 +102,7 @@ const friendly = (message: string) => {
 
 export type AuthResult = { ok: boolean; error?: string; needsConfirmation?: boolean };
 
-export const signIn = async (email: string, password: string): Promise<AuthResult> => {
+export const signIn = async (email: string, password: string, captchaToken?: string | null): Promise<AuthResult> => {
   if (!supabase) {
     localStorage.setItem(LOCAL_FLAG, 'true');
     localStorage.setItem('userEmail', email.trim());
@@ -110,11 +110,11 @@ export const signIn = async (email: string, password: string): Promise<AuthResul
     emit();
     return { ok: true };
   }
-  const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password, options: captchaToken ? { captchaToken } : undefined });
   return error ? { ok: false, error: friendly(error.message) } : { ok: true };
 };
 
-export const signUp = async (fullName: string, email: string, password: string): Promise<AuthResult> => {
+export const signUp = async (fullName: string, email: string, password: string, captchaToken?: string | null): Promise<AuthResult> => {
   if (!supabase) {
     localStorage.setItem('userName', fullName.trim() || 'Student');
     return signIn(email, password);
@@ -123,7 +123,7 @@ export const signUp = async (fullName: string, email: string, password: string):
   const { data, error } = await supabase.auth.signUp({
     email: email.trim(),
     password,
-    options: { data: { full_name: fullName.trim() }, emailRedirectTo: redirect() },
+    options: { data: { full_name: fullName.trim() }, emailRedirectTo: redirect(), ...(captchaToken ? { captchaToken } : {}) },
   });
   if (error) return { ok: false, error: friendly(error.message) };
   if (fullName.trim()) localStorage.setItem('userName', fullName.trim());
@@ -154,9 +154,9 @@ export const signInWithGoogle = async (): Promise<AuthResult> => {
   return error ? { ok: false, error: friendly(error.message) } : { ok: true };
 };
 
-export const sendPasswordReset = async (email: string): Promise<AuthResult> => {
+export const sendPasswordReset = async (email: string, captchaToken?: string | null): Promise<AuthResult> => {
   if (!supabase) return { ok: false, error: 'Password reset works once accounts are connected.' };
-  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: redirect('?recovery=1') });
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: redirect('?recovery=1'), ...(captchaToken ? { captchaToken } : {}) });
   return error ? { ok: false, error: friendly(error.message) } : { ok: true };
 };
 

@@ -1,10 +1,11 @@
 import { Subject } from "../types";
 import { apiFetch, ApiError } from "./apiClient";
 import { addNote, addReminder, addTask, STORE_EVENT } from "./studyStore";
-import { createNote, createTask, isAccountSubjectId, listAccountSubjects } from "./workspaceService";
+import { createTask, isAccountSubjectId, listAccountSubjects, setExamDate } from "./workspaceService";
+import { addNoteToBoard } from "./boardService";
 import { createReminder } from "./reminderService";
 
-export type ActionType = "add_note" | "set_reminder" | "add_task" | "open_section";
+export type ActionType = "add_note" | "set_reminder" | "add_task" | "open_section" | "set_exam_date";
 
 export interface AssistantAction {
   type: ActionType;
@@ -27,9 +28,22 @@ export interface NoteSource {
   page_end: number;
 }
 
+/** Something Nova noticed the student might want, offered for them to accept. */
+export interface AssistantSuggestion {
+  action: AssistantAction;
+  reason: string;
+}
+
 export interface CommandResult {
+  /** The full answer, in markdown. */
   reply: string;
+  /** A short spoken version, for reading aloud. */
+  speech: string;
   actions: AssistantAction[];
+  suggestions: AssistantSuggestion[];
+  follow_ups: string[];
+  /** The student said goodbye: hands-free listening stops. */
+  end_conversation: boolean;
   skipped: string[];
   /** Pages of the student's own notes the reply drew on. */
   sources?: NoteSource[];
@@ -73,13 +87,13 @@ export const sendCommand = async (
         now: localNow(),
         subjects: await knownSubjects(),
         current_subject_id: currentSubjectId,
-        history: history.slice(-8).map(t => ({ role: t.role, text: t.text.slice(0, 4000) })),
+        history: history.slice(-12).map(t => ({ role: t.role, text: t.text.slice(0, 6000) })),
         voice,
       }),
     });
   } catch (error) {
     const reason = error instanceof ApiError ? error.message : "I can't reach the IntelliPrep server right now.";
-    return { reply: reason, actions: [], skipped: [] };
+    return { reply: reason, speech: reason, actions: [], suggestions: [], follow_ups: [], end_conversation: false, skipped: [] };
   }
 };
 
@@ -99,12 +113,18 @@ export const runActions = async (actions: AssistantAction[], currentSubjectId: s
       if (shared) { await createTask(subjectId, action.title); notifyShared(subjectId); }
       else addTask(subjectId, action.title);
     }
-    if (action.type === "add_note" && subjectId && action.title) {
-      const content = action.content && !action.content.toLowerCase().startsWith(action.title.toLowerCase())
-        ? `${action.title}
-${action.content}` : (action.content || action.title);
-      if (shared) { await createNote(subjectId, { content, color: "bg-yellow-200", x: 120, y: 120 }); notifyShared(subjectId); }
-      else addNote(subjectId, action.title, action.content);
+    if (action.type === "add_note" && action.title) {
+      // Onto the subject's first board, or the student's own board when there's no subject.
+      if (subjectId && !shared) addNote(subjectId, action.title, action.content);
+      else { await addNoteToBoard(subjectId, action.title, action.content); if (subjectId) notifyShared(subjectId); }
+    }
+    if (action.type === "set_exam_date" && subjectId && action.due) {
+      if (shared) await setExamDate(subjectId, action.due.slice(0, 10));
+      else {
+        const all = loadSubjects().map(s => (s.id === subjectId ? { ...s, examDate: action.due!.slice(0, 10) } : s));
+        localStorage.setItem("prep_subjects", JSON.stringify(all));
+      }
+      window.dispatchEvent(new Event("subjects-changed"));
     }
     if (action.type === "set_reminder" && action.title && action.due) {
       // Saved on the server so it's delivered even if the app is closed; kept in this browser if the server is unreachable.

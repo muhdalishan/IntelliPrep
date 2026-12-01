@@ -144,6 +144,38 @@ async def create_subject(body: SubjectIn, db: UserDb) -> SubjectOut:
     return SubjectOut(**row, owned=True, shared_in=[])
 
 
+class SubjectPatch(BaseModel):
+    exam_date: date | None = None
+    """Send null to clear it."""
+
+
+@router.patch("/subjects/{subject_id}")
+async def update_subject(subject_id: UUID, body: SubjectPatch, db: UserDb) -> dict[str, Any]:
+    """Changes a subject you own (for now its exam date, e.g. when Nova is told it)."""
+    if "exam_date" not in body.model_fields_set:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Nothing to change."
+        )
+    with db_errors():
+        row = (
+            (
+                await db.execute(
+                    text(
+                        "update subjects set exam_date = :exam_date where id = :id "
+                        "and user_id = (select auth.uid()) returning id, exam_date"
+                    ),
+                    {"exam_date": body.exam_date, "id": subject_id},
+                )
+            )
+            .mappings()
+            .first()
+        )
+    if row is None:
+        raise _not_found("Subject")
+    exam = row["exam_date"]
+    return {"id": str(row["id"]), "exam_date": exam.isoformat() if exam else None}
+
+
 @router.delete("/subjects/{subject_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_subject(subject_id: UUID, db: UserDb) -> None:
     """Deletes a subject the caller owns, with everything saved under it (decks, quizzes,

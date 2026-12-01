@@ -1,30 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Daily, { DailyCall, DailyParticipant, DailyTrackState } from '@daily-co/daily-js';
 import {
-  Hand, Maximize2, Mic, MicOff, Minimize2, MonitorUp, MonitorX, PhoneOff, SmilePlus, Users, Video, VideoOff, X,
+  Hand, Loader2, Maximize2, Mic, MicOff, Minimize2, MonitorUp, MonitorX, PhoneOff, SmilePlus, Users, Video, VideoOff, X,
 } from 'lucide-react';
 import { cn } from './UIComponents';
 import { notify } from './Feedback';
-import { iceServers } from '../services/groupService';
+import { meetingPass, meetingStatus } from '../services/groupService';
+import { ApiError } from '../services/apiClient';
 import type { CallParticipant, GroupLive, LiveEvent } from '../hooks/useGroupLive';
 
-// Group video meetings. Each pair of participants is connected browser to browser (WebRTC); the
-// server only relays the connection setup and keeps who's in the call. Every connection carries
-// one audio and one video channel from the start, so turning the camera on, off, or swapping it
-// for a shared screen only swaps what's sent, without setting the connection up again.
-
-interface Peer {
-  pc: RTCPeerConnection;
-  stream: MediaStream;
-  pending: RTCIceCandidateInit[];
-}
+// Group video meetings. Audio and video run on Daily (daily.co): it connects everyone through its
+// own servers, so calls work on any network and stay smooth with more people. The group's live
+// connection keeps who's in the call (for the Join banner and the people list), raised hands and
+// reactions. Each person joins the group's private room with a short-lived pass from our server;
+// their Daily id is their live connection id, so the two line up.
 
 const REACTIONS = ['👍', '👏', '😂', '❤️', '🎉', '🤔'];
 const initials = (name: string) => name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase() || '?';
-
-const videoSender = (pc: RTCPeerConnection) =>
-  pc.getTransceivers().find(t => t.receiver.track?.kind === 'video')?.sender;
-const audioSender = (pc: RTCPeerConnection) =>
-  pc.getTransceivers().find(t => t.receiver.track?.kind === 'audio')?.sender;
 
 const formatClock = (seconds: number) => {
   const h = Math.floor(seconds / 3600);
@@ -33,45 +25,18 @@ const formatClock = (seconds: number) => {
   return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(s).padStart(2, '0')}`;
 };
 
-/** Which streams have someone talking right now (for the ring around their tile). */
-const useSpeaking = (streams: Record<string, MediaStream | null>) => {
-  const [speaking, setSpeaking] = useState<Set<string>>(new Set());
-  const key = Object.entries(streams).map(([id, s]) => `${id}:${s?.getAudioTracks()[0]?.id ?? ''}`).join('|');
-  useEffect(() => {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const context = new AudioCtx();
-    const meters = Object.entries(streams).flatMap(([id, stream]) => {
-      const track = stream?.getAudioTracks()[0];
-      if (!stream || !track) return [];
-      try {
-        const source = context.createMediaStreamSource(new MediaStream([track]));
-        const analyser = context.createAnalyser();
-        analyser.fftSize = 512;
-        source.connect(analyser);
-        return [{ id, analyser, data: new Uint8Array(analyser.fftSize) }];
-      } catch { return []; }
-    });
-    const timer = window.setInterval(() => {
-      const now = new Set<string>();
-      for (const meter of meters) {
-        meter.analyser.getByteTimeDomainData(meter.data);
-        let sum = 0;
-        for (const value of meter.data) sum += (value - 128) ** 2;
-        if (Math.sqrt(sum / meter.data.length) > 6) now.add(meter.id);
-      }
-      setSpeaking(current => (current.size === now.size && [...now].every(id => current.has(id)) ? current : now));
-    }, 250);
-    return () => { window.clearInterval(timer); context.close().catch(() => {}); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return speaking;
-};
+/** A track that's on and can be shown or heard. */
+const live = (t?: DailyTrackState) => (t && t.state === 'playable' ? t.persistentTrack ?? t.track ?? null : null);
+/** Whether the person has this turned on (it may still be loading). */
+const isOn = (t?: DailyTrackState) => Boolean(t && t.state !== 'off' && t.state !== 'blocked');
 
-const VideoView: React.FC<{ track: MediaStreamTrack | null; mirrored?: boolean; contain?: boolean }> = ({ track, mirrored, contain }) => {
+const VideoView: React.FC<{ track: MediaStreamTrack; mirrored?: boolean; contain?: boolean }> = ({ track, mirrored, contain }) => {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
-    if (ref.current) ref.current.srcObject = track ? new MediaStream([track]) : null;
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = new MediaStream([track]);
+    el.play().catch(() => { /* starts as soon as the browser allows */ });
   }, [track]);
   return (
     <video ref={ref} autoPlay playsInline muted
@@ -79,9 +44,15 @@ const VideoView: React.FC<{ track: MediaStreamTrack | null; mirrored?: boolean; 
   );
 };
 
-const AudioOut: React.FC<{ stream: MediaStream }> = ({ stream }) => {
+/** Plays one person's voice. Daily hands tracks to the app; the app plays them. */
+const AudioOut: React.FC<{ track: MediaStreamTrack }> = ({ track }) => {
   const ref = useRef<HTMLAudioElement>(null);
-  useEffect(() => { if (ref.current) ref.current.srcObject = stream; }, [stream]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = new MediaStream([track]);
+    el.play().catch(() => { /* the Join click allows sound; this only fails if the tab never had one */ });
+  }, [track]);
   return <audio ref={ref} autoPlay />;
 };
 
@@ -89,21 +60,21 @@ interface TileProps {
   name: string;
   you?: boolean;
   track: MediaStreamTrack | null;
-  showVideo: boolean;
   screen: boolean;
   mic: boolean;
   hand: boolean;
   speaking: boolean;
+  weak?: boolean;
   reaction?: string;
   large?: boolean;
 }
 
-const Tile: React.FC<TileProps> = ({ name, you, track, showVideo, screen, mic, hand, speaking, reaction, large }) => (
+const Tile: React.FC<TileProps> = ({ name, you, track, screen, mic, hand, speaking, weak, reaction, large }) => (
   <div className={cn(
     "relative flex min-h-0 items-center justify-center overflow-hidden rounded-xl bg-[#1b1f24] transition-shadow",
     speaking && mic ? "ring-2 ring-primary-400" : "ring-1 ring-white/[.06]",
   )}>
-    {showVideo && track ? (
+    {track ? (
       <VideoView track={track} mirrored={you && !screen} contain={screen} />
     ) : (
       <span className={cn("flex items-center justify-center rounded-full bg-white/[.08] font-medium text-white/90", large ? "h-24 w-24 text-3xl" : "h-14 w-14 text-lg")}>
@@ -115,6 +86,11 @@ const Tile: React.FC<TileProps> = ({ name, you, track, showVideo, screen, mic, h
       {screen && <MonitorUp className="h-3 w-3 shrink-0" aria-label="Sharing screen" />}
       <span className="truncate">{you ? `${name} (you)` : name}</span>
     </div>
+    {weak && (
+      <span className="absolute right-2 top-2 rounded-md bg-black/55 px-1.5 py-0.5 text-[11px] text-amber-200" title="Their connection is weak; video may freeze">
+        Weak connection
+      </span>
+    )}
     {hand && (
       <span className="absolute left-2 top-2 flex items-center gap-1 rounded-md bg-amber-400 px-1.5 py-0.5 text-[11px] font-medium text-amber-950">
         <Hand className="h-3 w-3" /> Hand raised
@@ -128,12 +104,16 @@ interface Props {
   groupId: string;
   groupName: string;
   live: GroupLive;
-  /** Opens straight into the call (Join from the banner) or shows the lobby first. */
   onClose: () => void;
 }
 
-export const MeetingRoom: React.FC<Props> = ({ groupName, live, onClose }) => {
+/** The one call object for this page; Daily allows only one at a time. */
+const callObject = () => Daily.getCallInstance() ?? Daily.createCallObject({ subscribeToTracksAutomatically: true });
+
+export const MeetingRoom: React.FC<Props> = ({ groupId, groupName, live: group, onClose }) => {
   const [stage, setStage] = useState<'lobby' | 'joining' | 'in-call'>('lobby');
+  const [available, setAvailable] = useState<boolean | null>(null);
+  const [devicesWaiting, setDevicesWaiting] = useState(false);
   const [mic, setMic] = useState(true);
   const [cam, setCam] = useState(true);
   const [screen, setScreen] = useState(false);
@@ -142,241 +122,160 @@ export const MeetingRoom: React.FC<Props> = ({ groupName, live, onClose }) => {
   const [showPeople, setShowPeople] = useState(false);
   const [showReactions, setShowReactions] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [, setVersion] = useState(0);
-  const bump = useCallback(() => setVersion(v => v + 1), []);
+  const [people, setPeople] = useState<Record<string, DailyParticipant>>({});
+  const [speaker, setSpeaker] = useState<string | null>(null);
   const [reactions, setReactions] = useState<Record<string, string>>({});
+  const call = useRef<DailyCall | null>(null);
+  const groupRef = useRef(group);
+  groupRef.current = group;
 
-  const micTrack = useRef<MediaStreamTrack | null>(null);
-  const camTrack = useRef<MediaStreamTrack | null>(null);
-  const screenTrack = useRef<MediaStreamTrack | null>(null);
-  const peers = useRef(new Map<string, Peer>());
-  const ice = useRef<RTCIceServer[]>([]);
-  const offerOnNextState = useRef(false);
-  const liveRef = useRef(live);
-  liveRef.current = live;
-
-  const outgoingVideo = () => screenTrack.current ?? camTrack.current;
-
-  // Camera and microphone ------------------------------------------------------------------
-  const openCamera = async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } });
-    camTrack.current = stream.getVideoTracks()[0];
-  };
-  const openMic = async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    micTrack.current = stream.getAudioTracks()[0];
-  };
-
-  // Ask for the devices when the lobby opens, so the preview shows.
-  useEffect(() => {
-    (async () => {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        notify('This browser can’t use a camera or microphone.', 'error');
-        setMic(false); setCam(false); return;
-      }
-      try { await openMic(); } catch { setMic(false); }
-      try { await openCamera(); } catch { setCam(false); }
-      bump();
-    })();
-    return () => {
-      [micTrack, camTrack, screenTrack].forEach(t => { t.current?.stop(); t.current = null; });
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const refresh = useCallback(() => {
+    const c = call.current;
+    if (c && !c.isDestroyed()) setPeople({ ...c.participants() });
   }, []);
 
-  const replaceVideoEverywhere = () => {
-    const track = outgoingVideo();
-    peers.current.forEach(peer => { videoSender(peer.pc)?.replaceTrack(track).catch(() => {}); });
-    bump();
-  };
-
-  const toggleMic = async () => {
-    let next = !mic;
-    if (!micTrack.current) {
-      try { await openMic(); } catch { notify('Allow the microphone in your browser to talk.', 'error'); return; }
-      peers.current.forEach(peer => { audioSender(peer.pc)?.replaceTrack(micTrack.current).catch(() => {}); });
-      next = true;
-    }
-    micTrack.current!.enabled = next;
-    setMic(next);
-    liveRef.current.send({ type: 'call_update', mic: next });
-  };
-
-  const toggleCam = async () => {
-    if (cam) {
-      camTrack.current?.stop();
-      camTrack.current = null;
+  // Open the camera and mic for the lobby preview, and follow everything Daily tells us.
+  useEffect(() => {
+    let gone = false;
+    const c = callObject();
+    call.current = c;
+    const events = ['participant-joined', 'participant-updated', 'participant-left', 'track-started', 'track-stopped', 'joined-meeting'] as const;
+    events.forEach(e => c.on(e, refresh));
+    c.on('active-speaker-change', e => { if (e) setSpeaker(e.activeSpeaker.peerId); });
+    c.on('camera-error', () => {
+      if (gone) return;
       setCam(false);
-    } else {
-      try { await openCamera(); } catch { notify('Allow the camera in your browser to turn it on.', 'error'); return; }
-      setCam(true);
-    }
-    replaceVideoEverywhere();
-    liveRef.current.send({ type: 'call_update', cam: !cam });
+      notify('Couldn’t use the camera. Allow it in your browser, or check that no other app is using it.', 'error');
+      refresh();
+    });
+    c.on('error', e => { notify(e?.errorMsg ? `Meeting error: ${e.errorMsg}` : 'The meeting ran into a problem.', 'error'); });
+    c.on('left-meeting', () => { if (!gone) setStage('lobby'); });
+    c.on('network-quality-change', refresh);
+    c.on('local-screen-share-stopped', () => {
+      setScreen(false);
+      groupRef.current.send({ type: 'call_update', screen: false });
+    });
+    // Only open the camera when meetings are set up; stop waiting if the browser never answers
+    // the permission request (it can sit unanswered), and say how to allow it.
+    let stuck: number | undefined;
+    meetingStatus()
+      .then(s => s.enabled)
+      .catch(() => false)
+      .then(enabled => {
+        if (gone) return;
+        setAvailable(enabled);
+        if (!enabled) { setMic(false); setCam(false); return; }
+        stuck = window.setTimeout(() => {
+          if (gone || c.localVideo()) return;
+          setDevicesWaiting(true);
+        }, 10_000);
+        c.startCamera({ startVideoOff: false, startAudioOff: false })
+          .then(() => {
+            if (gone) return;
+            window.clearTimeout(stuck);
+            setDevicesWaiting(false);
+            setMic(c.localAudio());
+            setCam(c.localVideo());
+            refresh();
+          })
+          .catch(() => { if (!gone) { window.clearTimeout(stuck); setMic(false); setCam(false); } });
+      });
+
+    return () => {
+      gone = true;
+      window.clearTimeout(stuck);
+      groupRef.current.send({ type: 'call_leave' });
+      c.leave().catch(() => {}).finally(() => { c.destroy().catch(() => {}); });
+      call.current = null;
+    };
+  }, [refresh]);
+
+  const toggleMic = () => {
+    const next = !mic;
+    call.current?.setLocalAudio(next);
+    setMic(next);
+    if (stage === 'in-call') group.send({ type: 'call_update', mic: next });
   };
 
-  const stopScreen = useCallback(() => {
-    screenTrack.current?.stop();
-    screenTrack.current = null;
-    setScreen(false);
-    peers.current.forEach(peer => { videoSender(peer.pc)?.replaceTrack(camTrack.current).catch(() => {}); });
-    liveRef.current.send({ type: 'call_update', screen: false });
-    bump();
-  }, [bump]);
+  const toggleCam = () => {
+    const next = !cam;
+    call.current?.setLocalVideo(next);
+    setCam(next);
+    if (stage === 'in-call') group.send({ type: 'call_update', cam: next });
+  };
 
-  const toggleScreen = async () => {
-    if (screen) { stopScreen(); return; }
+  const toggleScreen = () => {
+    const c = call.current;
+    if (!c) return;
+    if (screen) {
+      c.stopScreenShare();
+      setScreen(false);
+      group.send({ type: 'call_update', screen: false });
+      return;
+    }
     if (!navigator.mediaDevices?.getDisplayMedia) { notify('Screen sharing works in a desktop browser.', 'info'); return; }
-    try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-      const track = stream.getVideoTracks()[0];
-      track.onended = () => stopScreen();
-      screenTrack.current = track;
-      setScreen(true);
-      replaceVideoEverywhere();
-      liveRef.current.send({ type: 'call_update', screen: true });
-    } catch { /* the student closed the picker */ }
+    c.startScreenShare();
+    setScreen(true);
+    group.send({ type: 'call_update', screen: true });
   };
 
   const toggleHand = () => {
     setHand(!hand);
-    live.send({ type: 'call_update', hand: !hand });
+    group.send({ type: 'call_update', hand: !hand });
   };
 
   const sendReaction = (emoji: string) => {
     setShowReactions(false);
-    live.send({ type: 'reaction_burst', emoji });
+    group.send({ type: 'reaction_burst', emoji });
   };
 
-  // Connections to the other participants ---------------------------------------------------
-  const signal = (to: string, data: unknown) => liveRef.current.send({ type: 'signal', to, data });
-
-  const closePeer = (id: string) => {
-    const peer = peers.current.get(id);
-    if (!peer) return;
-    peer.pc.close();
-    peers.current.delete(id);
-    bump();
-  };
-
-  const createPeer = (remote: string) => {
-    const pc = new RTCPeerConnection({ iceServers: ice.current });
-    const peer: Peer = { pc, stream: new MediaStream(), pending: [] };
-    pc.ontrack = event => {
-      peer.stream.getTracks().filter(t => t.kind === event.track.kind).forEach(t => peer.stream.removeTrack(t));
-      peer.stream.addTrack(event.track);
-      peer.stream = new MediaStream(peer.stream.getTracks());
-      bump();
-    };
-    pc.onicecandidate = event => { if (event.candidate) signal(remote, { candidate: event.candidate.toJSON() }); };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') pc.restartIce();
-      bump();
-    };
-    pc.onnegotiationneeded = null;
-    peers.current.set(remote, peer);
-    return peer;
-  };
-
-  const callPeer = async (remote: string) => {
-    const peer = createPeer(remote);
-    const audio = peer.pc.addTransceiver('audio', { direction: 'sendrecv' });
-    const video = peer.pc.addTransceiver('video', { direction: 'sendrecv' });
-    await audio.sender.replaceTrack(micTrack.current);
-    await video.sender.replaceTrack(outgoingVideo());
-    const offer = await peer.pc.createOffer();
-    await peer.pc.setLocalDescription(offer);
-    signal(remote, { sdp: peer.pc.localDescription });
-  };
-
-  const flush = async (peer: Peer) => {
-    for (const candidate of peer.pending.splice(0)) {
-      await peer.pc.addIceCandidate(candidate).catch(() => {});
-    }
-  };
-
-  const onSignal = async (from: string, data: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => {
-    if (data.sdp) {
-      if (data.sdp.type === 'offer') {
-        const peer = peers.current.get(from) ?? createPeer(from);
-        await peer.pc.setRemoteDescription(data.sdp);
-        for (const transceiver of peer.pc.getTransceivers()) {
-          transceiver.direction = 'sendrecv';
-          const kind = transceiver.receiver.track?.kind;
-          await transceiver.sender.replaceTrack(kind === 'audio' ? micTrack.current : outgoingVideo()).catch(() => {});
-        }
-        const answer = await peer.pc.createAnswer();
-        await peer.pc.setLocalDescription(answer);
-        signal(from, { sdp: peer.pc.localDescription });
-        await flush(peer);
-      } else {
-        const peer = peers.current.get(from);
-        if (!peer) return;
-        await peer.pc.setRemoteDescription(data.sdp);
-        await flush(peer);
-      }
-    } else if (data.candidate) {
-      const peer = peers.current.get(from);
-      if (!peer) return;
-      if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(data.candidate).catch(() => {});
-      else peer.pending.push(data.candidate);
-    }
-  };
-
-  // Live events: call state, connection setup, people leaving, reactions.
-  useEffect(() => live.subscribe((event: LiveEvent) => {
-    if (event.type === 'signal' && stage === 'in-call') {
-      onSignal(event.from as string, event.data as Parameters<typeof onSignal>[1]).catch(() => {});
-    }
-    if (event.type === 'call_left') closePeer(event.connection as string);
-    if (event.type === 'call_full') { notify(`This meeting is full (${event.limit} people).`, 'error'); setStage('lobby'); }
+  // Raised hands, reactions and people leaving come over the group's live connection.
+  useEffect(() => group.subscribe((event: LiveEvent) => {
+    if (event.type === 'call_full') { notify(`This meeting is full (${event.limit} people).`, 'error'); leaveCall(); }
     if (event.type === 'reaction_burst') {
       const id = event.connection as string;
       const value = `${event.emoji}:${Date.now()}`;
       setReactions(current => ({ ...current, [id]: value }));
       window.setTimeout(() => setReactions(current => (current[id] === value ? Object.fromEntries(Object.entries(current).filter(([k]) => k !== id)) : current)), 2600);
     }
-  }), [live, stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [group]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // When the call state changes: newcomers call everyone who was there first, and connections
-  // to people no longer in the call are closed.
+  // If the group connection dropped and came back, it has a new id: rejoin with a fresh pass so
+  // the call list and video tiles still line up.
+  const joinedAs = useRef<string | null>(null);
   useEffect(() => {
-    if (stage !== 'in-call') return;
-    const me = live.connection;
-    const ids = live.call.participants.map(p => p.connection);
-    if (offerOnNextState.current && me && ids.includes(me)) {
-      offerOnNextState.current = false;
-      for (const id of ids.slice(0, ids.indexOf(me))) {
-        if (!peers.current.has(id)) callPeer(id).catch(() => closePeer(id));
-      }
-    }
-    for (const id of [...peers.current.keys()]) if (!ids.includes(id)) closePeer(id);
-  }, [live.call, live.connection, stage]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (stage !== 'in-call' || !group.connection || !joinedAs.current || group.connection === joinedAs.current) return;
+    const c = call.current;
+    if (!c) return;
+    (async () => {
+      await c.leave().catch(() => {});
+      await join();
+    })();
+  }, [group.connection, stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const join = async () => {
+    const c = call.current;
+    const me = groupRef.current.connection;
+    if (!c || !me) { notify('Not connected to the group right now. Try again in a moment.', 'error'); return; }
     setStage('joining');
-    try { ice.current = await iceServers(); } catch { ice.current = [{ urls: 'stun:stun.l.google.com:19302' }]; }
-    offerOnNextState.current = true;
-    setStage('in-call');
-    if (!live.send({ type: 'call_join', mic: mic && Boolean(micTrack.current), cam: cam && Boolean(camTrack.current) })) {
-      notify('Not connected to the group right now. Try again in a moment.', 'error');
+    try {
+      const pass = await meetingPass(groupId, me);
+      await c.join({ url: pass.url, token: pass.token, startVideoOff: !cam, startAudioOff: !mic });
+      joinedAs.current = me;
+      setStage('in-call');
+      groupRef.current.send({ type: 'call_join', mic, cam });
+      refresh();
+    } catch (e) {
       setStage('lobby');
+      notify(e instanceof ApiError ? e.message : e instanceof Error ? `Couldn’t join: ${e.message}` : 'Couldn’t join the meeting.', 'error');
     }
   };
 
-  const leave = useCallback(() => {
-    liveRef.current.send({ type: 'call_leave' });
-    peers.current.forEach(peer => peer.pc.close());
-    peers.current.clear();
+  const leaveCall = () => {
+    groupRef.current.send({ type: 'call_leave' });
+    call.current?.leave().catch(() => {});
     onClose();
-  }, [onClose]);
-
-  // Leaving the page (or the group) leaves the call.
-  useEffect(() => () => {
-    liveRef.current.send({ type: 'call_leave' });
-    peers.current.forEach(peer => peer.pc.close());
-    peers.current.clear();
-  }, []);
+  };
 
   useEffect(() => {
     if (stage !== 'in-call') return;
@@ -385,32 +284,36 @@ export const MeetingRoom: React.FC<Props> = ({ groupName, live, onClose }) => {
     return () => window.clearInterval(timer);
   }, [stage]);
 
-  // Mute or unmute the outgoing microphone to match the button.
-  useEffect(() => { if (micTrack.current) micTrack.current.enabled = mic; }, [mic]);
+  // Who's who: Daily has the audio and video; the group's call list has names, hands and reactions.
+  const local = people.local;
+  const remotes = (Object.values(people) as DailyParticipant[]).filter(p => !p.local);
+  const byConnection = new Map<string, CallParticipant>(group.call.participants.map(p => [p.connection, p]));
+  const myPreview = local ? live(local.tracks.video) : null;
 
-  const others = live.call.participants.filter(p => p.connection !== live.connection);
-  const meInCall = live.call.participants.find(p => p.connection === live.connection);
-  const streams = useMemo(() => {
-    const map: Record<string, MediaStream | null> = { me: micTrack.current ? new MediaStream([micTrack.current]) : null };
-    others.forEach(p => { map[p.connection] = peers.current.get(p.connection)?.stream ?? null; });
-    return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [others.map(p => p.connection).join(','), peers.current.size, micTrack.current]);
-  const speaking = useSpeaking(streams);
-
-  const remoteVideo = (p: CallParticipant) => peers.current.get(p.connection)?.stream.getVideoTracks()[0] ?? null;
-  const myTile = (large = false) => (
-    <Tile key="me" name={meInCall?.name ?? 'You'} you track={outgoingVideo()} showVideo={cam || screen} screen={screen}
-      mic={mic} hand={hand} speaking={speaking.has('me')} reaction={live.connection ? reactions[live.connection] : undefined} large={large} />
-  );
-  const otherTile = (p: CallParticipant, large = false) => (
-    <Tile key={p.connection} name={p.name} track={remoteVideo(p)} showVideo={p.cam || p.screen} screen={p.screen}
-      mic={p.mic} hand={p.hand} speaking={speaking.has(p.connection)} reaction={reactions[p.connection]} large={large} />
-  );
+  const myTile = (large = false) => {
+    const sharing = local ? live(local.tracks.screenVideo) : null;
+    return (
+      <Tile key="me" name={byConnection.get(group.connection ?? '')?.name ?? local?.user_name ?? 'You'} you
+        track={sharing ?? (cam ? myPreview : null)} screen={Boolean(sharing)}
+        mic={mic} hand={hand} speaking={speaker === local?.session_id}
+        reaction={group.connection ? reactions[group.connection] : undefined} large={large} />
+    );
+  };
+  const otherTile = (p: DailyParticipant, large = false) => {
+    const info = byConnection.get(p.user_id);
+    const sharing = live(p.tracks.screenVideo);
+    return (
+      <Tile key={p.session_id} name={info?.name ?? p.user_name ?? 'Guest'}
+        track={sharing ?? live(p.tracks.video)} screen={Boolean(sharing)}
+        mic={isOn(p.tracks.audio)} hand={Boolean(info?.hand)} speaking={speaker === p.session_id}
+        weak={p.networkQualityState === 'bad'}
+        reaction={reactions[p.user_id]} large={large} />
+    );
+  };
 
   // Lobby ------------------------------------------------------------------------------------
   if (stage !== 'in-call') {
-    const inCall = live.call.participants.length;
+    const inCall = group.call.participants.length;
     return (
       <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-label="Join meeting">
         <div className="w-full max-w-3xl overflow-hidden rounded-2xl bg-[#111418] text-white shadow-2xl ring-1 ring-white/[.08]">
@@ -420,8 +323,12 @@ export const MeetingRoom: React.FC<Props> = ({ groupName, live, onClose }) => {
           </div>
           <div className="grid gap-5 p-5 md:grid-cols-[1fr_15rem]">
             <div className="relative aspect-video overflow-hidden rounded-xl bg-[#1b1f24]">
-              {cam && camTrack.current ? <VideoView track={camTrack.current} mirrored /> : (
-                <div className="flex h-full items-center justify-center text-sm text-white/50">Camera is off</div>
+              {cam && myPreview ? <VideoView track={myPreview} mirrored /> : (
+                <div className="flex h-full items-center justify-center px-6 text-center text-sm text-white/50">
+                  {available === false ? 'Camera preview appears once meetings are set up'
+                    : devicesWaiting ? 'Allow the camera and microphone in your browser (the icon in the address bar), then reopen the meeting.'
+                    : cam ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Camera is off'}
+                </div>
               )}
               <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2">
                 <RoundButton on={mic} onClick={toggleMic} label={mic ? 'Mute' : 'Unmute'} icon={mic ? Mic : MicOff} />
@@ -429,16 +336,25 @@ export const MeetingRoom: React.FC<Props> = ({ groupName, live, onClose }) => {
               </div>
             </div>
             <div className="flex flex-col justify-center gap-3">
-              <p className="text-lg font-semibold">Ready to join?</p>
-              <p className="text-[13px] text-white/60">
-                {inCall === 0 ? 'No one is here yet. You’ll start the meeting and the group will see a Join button.'
-                  : `${live.call.participants.map(p => p.name.split(' ')[0]).slice(0, 3).join(', ')}${inCall > 3 ? ` and ${inCall - 3} more` : ''} ${inCall === 1 ? 'is' : 'are'} in the meeting.`}
-              </p>
-              <button onClick={join} disabled={stage === 'joining' || !live.connected}
-                className="h-10 rounded-full bg-primary-600 text-sm font-medium text-white hover:bg-primary-500 disabled:opacity-50">
-                {stage === 'joining' ? 'Joining…' : !live.connected ? 'Connecting…' : inCall ? 'Join now' : 'Start meeting'}
-              </button>
-              <p className="text-[11px] text-white/40">Works best with up to 8 people. Use headphones to avoid echo.</p>
+              {available === false ? (
+                <>
+                  <p className="text-lg font-semibold">Meetings aren’t set up yet</p>
+                  <p className="text-[13px] text-white/60">Video meetings need the server’s Daily key. Ask whoever runs this app to add it (see SETUP.md).</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-lg font-semibold">Ready to join?</p>
+                  <p className="text-[13px] text-white/60">
+                    {inCall === 0 ? 'No one is here yet. You’ll start the meeting and the group will see a Join button.'
+                      : `${group.call.participants.map(p => p.name.split(' ')[0]).slice(0, 3).join(', ')}${inCall > 3 ? ` and ${inCall - 3} more` : ''} ${inCall === 1 ? 'is' : 'are'} in the meeting.`}
+                  </p>
+                  <button onClick={join} disabled={stage === 'joining' || !group.connected || available === null}
+                    className="h-10 rounded-full bg-primary-600 text-sm font-medium text-white hover:bg-primary-500 disabled:opacity-50">
+                    {stage === 'joining' ? 'Joining…' : !group.connected ? 'Connecting…' : inCall ? 'Join now' : 'Start meeting'}
+                  </button>
+                  <p className="text-[11px] text-white/40">Up to 12 people. Use headphones to avoid echo.</p>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -447,31 +363,31 @@ export const MeetingRoom: React.FC<Props> = ({ groupName, live, onClose }) => {
   }
 
   // In the call --------------------------------------------------------------------------------
-  const presenter = screen ? 'me' : others.find(p => p.screen)?.connection ?? null;
-  const audioOut = others.map(p => {
-    const stream = peers.current.get(p.connection)?.stream;
-    return stream && stream.getAudioTracks().length ? <AudioOut key={p.connection} stream={stream} /> : null;
+  const presenterId = local && live(local.tracks.screenVideo) ? 'me' : remotes.find(p => live(p.tracks.screenVideo))?.session_id ?? null;
+  const audioOut = remotes.map(p => {
+    const track = live(p.tracks.audio);
+    return track ? <AudioOut key={p.session_id} track={track} /> : null;
   });
 
   if (minimized) {
-    const focus = others.find(p => speaking.has(p.connection)) ?? others[0];
+    const focus = remotes.find(p => p.session_id === speaker) ?? remotes[0];
     return (
       <div className="fixed bottom-4 right-4 z-[60] w-72 overflow-hidden rounded-xl bg-[#111418] text-white shadow-2xl ring-1 ring-white/[.1]">
         {audioOut}
         <div className="aspect-video">{focus ? otherTile(focus) : myTile()}</div>
         <div className="flex items-center justify-between px-2 py-2">
-          <span className="truncate pl-1 text-xs text-white/70">{formatClock(elapsed)} · {live.call.participants.length} in call</span>
+          <span className="truncate pl-1 text-xs text-white/70">{formatClock(elapsed)} · {remotes.length + 1} in call</span>
           <div className="flex gap-1">
             <SmallButton onClick={toggleMic} label={mic ? 'Mute' : 'Unmute'} icon={mic ? Mic : MicOff} danger={!mic} />
             <SmallButton onClick={() => setMinimized(false)} label="Open meeting" icon={Maximize2} />
-            <SmallButton onClick={leave} label="Leave meeting" icon={PhoneOff} danger />
+            <SmallButton onClick={leaveCall} label="Leave meeting" icon={PhoneOff} danger />
           </div>
         </div>
       </div>
     );
   }
 
-  const count = others.length + 1;
+  const count = remotes.length + 1;
   const cols = count <= 1 ? 'grid-cols-1' : count <= 4 ? 'grid-cols-1 sm:grid-cols-2' : count <= 9 ? 'grid-cols-2 lg:grid-cols-3' : 'grid-cols-3 lg:grid-cols-4';
 
   return (
@@ -488,25 +404,25 @@ export const MeetingRoom: React.FC<Props> = ({ groupName, live, onClose }) => {
       </div>
 
       <div className="flex min-h-0 flex-1 gap-3 px-3 pb-3">
-        <div className="min-h-0 flex-1">
-          {presenter ? (
+        <div className="relative min-h-0 flex-1">
+          {presenterId ? (
             <div className="flex h-full flex-col gap-3 lg:flex-row">
               <div className="min-h-0 flex-1 [&>div]:h-full">
-                {presenter === 'me' ? myTile(true) : otherTile(others.find(p => p.connection === presenter)!, true)}
+                {presenterId === 'me' ? myTile(true) : otherTile(remotes.find(p => p.session_id === presenterId)!, true)}
               </div>
               <div className="flex shrink-0 gap-3 overflow-auto lg:w-56 lg:flex-col [&>div]:aspect-video [&>div]:w-48 lg:[&>div]:w-full">
-                {presenter !== 'me' && myTile()}
-                {others.filter(p => p.connection !== presenter).map(p => otherTile(p))}
+                {presenterId !== 'me' && myTile()}
+                {remotes.filter(p => p.session_id !== presenterId).map(p => otherTile(p))}
               </div>
             </div>
           ) : (
             <div className={cn("grid h-full auto-rows-fr gap-3", cols)}>
               {myTile(count === 1)}
-              {others.map(p => otherTile(p, count <= 2))}
+              {remotes.map(p => otherTile(p, count <= 2))}
             </div>
           )}
-          {others.length === 0 && (
-            <p className="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 rounded-full bg-white/[.08] px-3 py-1 text-xs text-white/70">
+          {remotes.length === 0 && (
+            <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-full bg-white/[.08] px-3 py-1 text-xs text-white/70">
               Waiting for others to join. The group sees a Join button in the chat.
             </p>
           )}
@@ -519,10 +435,10 @@ export const MeetingRoom: React.FC<Props> = ({ groupName, live, onClose }) => {
               <button onClick={() => setShowPeople(false)} className="text-white/50 hover:text-white" aria-label="Close people"><X className="h-4 w-4" /></button>
             </div>
             <ul className="space-y-1 px-2 pb-3">
-              {live.call.participants.map(p => (
+              {group.call.participants.map(p => (
                 <li key={p.connection} className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
                   <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/[.08] text-[11px]">{initials(p.name)}</span>
-                  <span className="min-w-0 flex-1 truncate text-[13px]">{p.name}{p.connection === live.connection ? ' (you)' : ''}</span>
+                  <span className="min-w-0 flex-1 truncate text-[13px]">{p.name}{p.connection === group.connection ? ' (you)' : ''}</span>
                   {p.hand && <Hand className="h-3.5 w-3.5 text-amber-300" aria-label="Hand raised" />}
                   {p.mic ? <Mic className="h-3.5 w-3.5 text-white/50" /> : <MicOff className="h-3.5 w-3.5 text-red-300" />}
                   {p.cam ? <Video className="h-3.5 w-3.5 text-white/50" /> : <VideoOff className="h-3.5 w-3.5 text-white/40" />}
@@ -549,7 +465,7 @@ export const MeetingRoom: React.FC<Props> = ({ groupName, live, onClose }) => {
           )}
         </div>
         <RoundButton on active={showPeople} onClick={() => setShowPeople(!showPeople)} label="People" icon={Users} className="hidden md:flex" />
-        <button onClick={leave} className="flex h-12 items-center gap-2 rounded-full bg-red-600 px-5 text-sm font-medium text-white hover:bg-red-500" aria-label="Leave meeting">
+        <button onClick={leaveCall} className="flex h-12 items-center gap-2 rounded-full bg-red-600 px-5 text-sm font-medium text-white hover:bg-red-500" aria-label="Leave meeting">
           <PhoneOff className="h-5 w-5" /> <span className="hidden sm:inline">Leave</span>
         </button>
       </div>

@@ -157,6 +157,16 @@ const AudioTile: React.FC<{ groupId: string; file: GroupAttachment; mine: boolea
         )}
       </div>
       {play && (url ? <audio src={url} controls autoPlay className="mt-2 h-9 w-full" /> : <Loader2 className="mx-auto mt-2 h-4 w-4 animate-spin" />)}
+      {file.transcript_status === 'pending' && (
+        <p className={cn("mt-2 flex items-center gap-1.5 text-[11px]", mine ? "text-white/70" : "text-gray-500")}>
+          <Loader2 className="h-3 w-3 animate-spin" /> Writing it out…
+        </p>
+      )}
+      {file.transcript_status === 'done' && file.transcript && (
+        <p className={cn("mt-2 whitespace-pre-wrap break-words border-t pt-2 text-[12px] leading-relaxed", mine ? "border-white/15 text-white/90" : "border-gray-100 text-gray-700 dark:border-white/[.06] dark:text-gray-300")}>
+          {file.transcript}
+        </p>
+      )}
     </div>
   );
 };

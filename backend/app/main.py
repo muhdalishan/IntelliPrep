@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
+import sentry_sdk
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +17,7 @@ from app.db.session import get_sessionmaker
 from app.modules.adaptive_exam.router import router as adaptive_exam_router
 from app.modules.assistant.router import router as assistant_router
 from app.modules.auth.router import router as auth_router
+from app.modules.calendar.router import router as calendar_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.documents.router import router as documents_router
 from app.modules.exam_guess.router import router as exam_guess_router
@@ -29,6 +31,8 @@ from app.modules.quizzes.router import router as quizzes_router
 from app.modules.rag.router import router as rag_router
 from app.modules.summaries.router import router as summaries_router
 from app.modules.tutor.router import router as tutor_router
+from app.modules.videos.router import router as videos_router
+from app.modules.voice.router import router as voice_router
 from app.modules.workspace.router import router as workspace_router
 
 MODULE_ROUTERS = [
@@ -48,6 +52,9 @@ MODULE_ROUTERS = [
     dashboard_router,
     tutor_router,
     assistant_router,
+    voice_router,
+    videos_router,
+    calendar_router,
 ]
 
 
@@ -76,6 +83,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    if settings.sentry_dsn:
+        # Errors and slow requests are reported to Sentry; students' details are never sent.
+        sentry_sdk.init(
+            dsn=settings.sentry_dsn,
+            environment=settings.environment,
+            send_default_pii=False,
+            traces_sample_rate=0.1,
+        )
     if settings.database_url == "local" and settings.environment != "local":
         raise RuntimeError("DATABASE_URL=local is only for ENVIRONMENT=local.")
     if missing := settings.missing_for_deploy():
@@ -95,7 +110,8 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Dev-User"],
+        # sentry-trace and baggage link a slow page in Sentry to the slow request here.
+        allow_headers=["Authorization", "Content-Type", "X-Dev-User", "sentry-trace", "baggage"],
     )
 
     @app.middleware("http")

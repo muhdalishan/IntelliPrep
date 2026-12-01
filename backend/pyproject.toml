@@ -21,6 +21,7 @@ dependencies = [
     "tzdata>=2026.6",
     "pillow>=11",
     "pywebpush>=2.0",
+    "sentry-sdk[fastapi]>=2.20",
 ]
 
 [dependency-groups]

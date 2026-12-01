@@ -64,8 +64,11 @@ CI runs both on every pull request.
 
 | Where | Variables |
 |---|---|
-| API (`backend/.env`, Render) | `ENVIRONMENT`, `DATABASE_URL`, `SUPABASE_URL`, `CORS_ORIGINS`, `SIGNING_SECRET`, `OPENAI_API_KEY`; recommended `SUPABASE_SERVICE_ROLE_KEY` (files in Storage, account deletion); optional `AI_REQUESTS_PER_MINUTE`, `AI_DAILY_TOKEN_BUDGET`, `OCR_MAX_PAGES`, `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM`, `TWILIO_WHATSAPP_FROM`, `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` |
-| Website (`frontend/.env.local`, Netlify) | `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` |
+| API (`backend/.env`, Render) | `ENVIRONMENT`, `DATABASE_URL`, `SUPABASE_URL`, `CORS_ORIGINS`, `SIGNING_SECRET`, `OPENAI_API_KEY`; recommended `SUPABASE_SERVICE_ROLE_KEY` (files in Storage, account deletion); optional `AI_REQUESTS_PER_MINUTE`, `AI_DAILY_TOKEN_BUDGET`, `OCR_MAX_PAGES`, `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM`, `TWILIO_WHATSAPP_FROM`, `DAILY_API_KEY`, `RESEND_API_KEY`, `EMAIL_FROM`, `SENTRY_DSN`, `YOUTUBE_API_KEY`, `PUBLIC_API_URL` |
+| Website (`frontend/.env.local`, Netlify) | `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`; optional `VITE_SENTRY_DSN`, `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST`, `VITE_TURNSTILE_SITE_KEY` |
+
+Step-by-step setup for every outside service (what to sign up for, which key goes where) is in
+[SETUP.md](SETUP.md).
 
 In production the API refuses to start if a required setting is missing and says which one.
 Optional channels (push, SMS, WhatsApp, Telegram, email) appear in the app only when their

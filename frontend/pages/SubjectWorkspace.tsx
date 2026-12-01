@@ -28,6 +28,7 @@ import { SavedQuizList, SavedQuizRunner } from '../components/AccountQuiz';
 import { SavedSummaries } from '../components/SavedSummaries';
 import { PastPapers } from '../components/PastPapers';
 import { AskNotes } from '../components/AskNotes';
+import { TopicVideos } from '../components/TopicVideos';
 import { DiagramExplainer } from '../components/DiagramExplainer';
 import { AdaptiveExam } from '../components/AdaptiveExam';
 import { RemindersPanel } from '../components/RemindersPanel';
@@ -1134,6 +1135,7 @@ export const SubjectWorkspace: React.FC = () => {
                       </div>
                     )}
                   </div>
+                  {generatedSummary && customTopic.trim() && <TopicVideos key={customTopic.trim()} topic={customTopic.trim()} className="mt-3" />}
                 </Card>
                 <div className="shrink-0">
                   {renderDualInputHeader("AI Summaries", "Distill concepts into concise notes", handleGenerateSummary, isGenerating, "Generate Summary")}
@@ -1847,6 +1849,7 @@ export const SubjectWorkspace: React.FC = () => {
                         <span className="font-bold text-[10px] uppercase text-gray-400 not-italic block mb-0.5">Remedial Focus recommendation:</span>
                         {wt.reviewIdea}
                       </div>
+                      <TopicVideos topic={wt.name} />
                     </Card>
                   ))}
                 </div>

@@ -13,6 +13,8 @@ from app.db.session import get_sessionmaker, get_user_db, user_session
 from app.main import app
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+WEBM = b"\x1a\x45\xdf\xa3" + b"\x00" * 64
+OGG = b"OggS" + b"\x00" * 64
 
 
 @pytest.fixture
@@ -82,8 +84,13 @@ def test_members_share_and_open_files(client, students) -> None:
     assert client.get(f"/api/groups/{gid}/files/{image['id']}", headers=carol).status_code == 404
 
     # Only the author can delete; the files go with the message.
-    assert client.delete(f"/api/groups/{gid}/messages/{message['id']}", headers=bob).status_code == 404
-    assert client.delete(f"/api/groups/{gid}/messages/{message['id']}", headers=alice).status_code == 204
+    assert (
+        client.delete(f"/api/groups/{gid}/messages/{message['id']}", headers=bob).status_code == 404
+    )
+    assert (
+        client.delete(f"/api/groups/{gid}/messages/{message['id']}", headers=alice).status_code
+        == 204
+    )
     assert client.get(f"/api/groups/{gid}/files/{image['id']}", headers=alice).status_code == 404
 
 
@@ -118,10 +125,16 @@ def test_share_a_deck_and_a_summary_into_the_chat(client, students) -> None:
     group = client.post("/api/groups", json={"name": "Algo"}, headers=alice).json()
     client.post("/api/groups/join", json={"invite_code": group["invite_code"]}, headers=bob)
     gid = group["id"]
-    sid = client.post("/api/workspace/subjects", json={"name": "Algorithms"}, headers=alice).json()["id"]
+    sid = client.post("/api/workspace/subjects", json={"name": "Algorithms"}, headers=alice).json()[
+        "id"
+    ]
     deck = client.post(
         "/api/flashcards/decks",
-        json={"subject_id": sid, "title": "Sorting", "cards": [{"front": "Merge sort?", "back": "O(n log n)"}]},
+        json={
+            "subject_id": sid,
+            "title": "Sorting",
+            "cards": [{"front": "Merge sort?", "back": "O(n log n)"}],
+        },
         headers=alice,
     ).json()
     summary = client.post(
@@ -141,13 +154,19 @@ def test_share_a_deck_and_a_summary_into_the_chat(client, students) -> None:
     )
     assert shared.status_code == 201, shared.text
     assert shared.json()["resource"]["cards"] == [{"front": "Merge sort?", "back": "O(n log n)"}]
-    client.post(f"/api/groups/{gid}/messages/share", json={"kind": "summary", "id": summary["id"]}, headers=alice)
+    client.post(
+        f"/api/groups/{gid}/messages/share",
+        json={"kind": "summary", "id": summary["id"]},
+        headers=alice,
+    )
 
     # Bob sees both snapshots, but can't share Alice's things himself.
     seen = client.get(f"/api/groups/{gid}/messages", headers=bob).json()
     assert [m["resource"]["kind"] for m in seen] == ["deck", "summary"]
     assert seen[1]["resource"]["content"].startswith("# Graphs")
-    stolen = client.post(f"/api/groups/{gid}/messages/share", json={"kind": "deck", "id": deck["id"]}, headers=bob)
+    stolen = client.post(
+        f"/api/groups/{gid}/messages/share", json={"kind": "deck", "id": deck["id"]}, headers=bob
+    )
     assert stolen.status_code == 404
 
 
@@ -155,7 +174,9 @@ def test_share_a_quiz_with_its_answers(client, students, db) -> None:
     alice, bob, _ = students
     gid = client.post("/api/groups", json={"name": "Nets"}, headers=alice).json()
     client.post("/api/groups/join", json={"invite_code": gid["invite_code"]}, headers=bob)
-    sid = client.post("/api/workspace/subjects", json={"name": "Networks"}, headers=alice).json()["id"]
+    sid = client.post("/api/workspace/subjects", json={"name": "Networks"}, headers=alice).json()[
+        "id"
+    ]
     uid = db.ids["Alice"]
     quiz = db.conn.execute(
         "insert into quizzes (user_id, subject_id, title, question_count) values (%s, %s, 'TCP', 1) returning id",
@@ -167,12 +188,91 @@ def test_share_a_quiz_with_its_answers(client, students, db) -> None:
         (quiz, uid),
     )
     shared = client.post(
-        f"/api/groups/{gid['id']}/messages/share", json={"kind": "quiz", "id": str(quiz)}, headers=alice
+        f"/api/groups/{gid['id']}/messages/share",
+        json={"kind": "quiz", "id": str(quiz)},
+        headers=alice,
     )
     assert shared.status_code == 201, shared.text
     [question] = shared.json()["resource"]["questions"]
     assert question["options"][question["correct_index"]] == "SYN"
     # Bob can't share Alice's quiz, so its answers stay hers.
-    assert client.post(
-        f"/api/groups/{gid['id']}/messages/share", json={"kind": "quiz", "id": str(quiz)}, headers=bob
-    ).status_code == 404
+    assert (
+        client.post(
+            f"/api/groups/{gid['id']}/messages/share",
+            json={"kind": "quiz", "id": str(quiz)},
+            headers=bob,
+        ).status_code
+        == 404
+    )
+
+
+def test_voice_notes_are_written_out_for_the_group(client, students, pg_uri, monkeypatch) -> None:
+    import time
+
+    from app.core import llm
+    from app.core.config import get_settings
+    from app.modules.groups import router as groups
+
+    alice, bob, _ = students
+    group = client.post("/api/groups", json={"name": "Voice"}, headers=alice).json()
+    client.post("/api/groups/join", json={"invite_code": group["invite_code"]}, headers=bob)
+
+    engine = create_async_engine(
+        pg_uri.replace("postgresql://", "postgresql+asyncpg://"), poolclass=NullPool
+    )
+    monkeypatch.setattr(groups, "get_sessionmaker", lambda: async_sessionmaker(engine))
+    monkeypatch.setattr(get_settings(), "openai_api_key", "test-key")
+    monkeypatch.setattr(get_settings(), "scheduler_enabled", False)
+    heard: list[tuple] = []
+    published: list[dict] = []
+
+    async def fake_transcribe(audio, filename, mime_type):
+        heard.append((filename, mime_type))
+        if "broken" in filename:
+            raise llm.AIUnavailable("down")
+        return "Meet at the library at five"
+
+    async def fake_publish(group_id, event, skip=None):
+        published.append(event)
+
+    monkeypatch.setattr(llm, "transcribe", fake_transcribe)
+    monkeypatch.setattr(groups.hub, "publish", fake_publish)
+
+    # Kept open, like the real server, so the transcripts can finish after the reply.
+    with TestClient(app) as live_client:
+        posted = live_client.post(
+            f"/api/groups/{group['id']}/messages/files",
+            files=[
+                ("files", ("Voice note 17.05.webm", WEBM, "audio/webm")),
+                ("files", ("broken.ogg", OGG, "audio/ogg")),
+                ("files", ("slide.png", PNG, "image/png")),
+            ],
+            headers=bob,
+        ).json()
+        # Saved and shown straight away; the transcripts follow.
+        assert sorted(str(a["transcript_status"]) for a in posted["attachments"]) == [
+            "None",
+            "pending",
+            "pending",
+        ]
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            [message] = live_client.get(f"/api/groups/{group['id']}/messages", headers=alice).json()
+            if not any(a["transcript_status"] == "pending" for a in message["attachments"]):
+                break
+            time.sleep(0.1)
+
+    assert sorted(heard) == [("Voice note 17.05.webm", "audio/webm"), ("broken.ogg", "audio/ogg")]
+    by_name = {a["filename"]: a for a in message["attachments"]}
+    note, broken, image = (by_name[n] for n in ("Voice note 17.05.webm", "broken.ogg", "slide.png"))
+    assert (note["transcript"], note["transcript_status"]) == (
+        "Meet at the library at five",
+        "done",
+    )
+    assert (broken["transcript"], broken["transcript_status"]) == (None, "failed")
+    assert image["transcript_status"] is None
+    events = [e for e in published if e["type"] == "transcript"]
+    assert {(e["attachment_id"], e["status"]) for e in events} == {
+        (note["id"], "done"),
+        (broken["id"], "failed"),
+    }

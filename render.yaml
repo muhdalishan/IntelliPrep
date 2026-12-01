@@ -27,3 +27,16 @@ services:
       # Recommended: uploaded files go to a private Supabase Storage bucket; enables account deletion.
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
+      # Optional services (see SETUP.md). Each feature turns on when its key is set.
+      - key: DAILY_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false

@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 
+from app.core import email as mail
 from app.core import tokens
 from app.core.config import get_settings
 from app.core.security import CurrentUser, get_current_user
@@ -326,7 +327,7 @@ async def _preferences(db: UserDb) -> Preferences:
     return Preferences(
         channels_available=channels,
         push_public_key=key,
-        weekly_email_available=bool(get_settings().n8n_webhook_url),
+        weekly_email_available=bool(get_settings().n8n_webhook_url) or mail.email_ready(),
         **row,
     )
 

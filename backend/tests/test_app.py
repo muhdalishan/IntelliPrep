@@ -58,3 +58,23 @@ def test_deploy_refuses_to_start_without_required_settings() -> None:
         cors_origins=["https://intelliprep.netlify.app"],
     )
     assert ready.missing_for_deploy() == []
+
+
+def test_error_tracking_headers_are_allowed_across_origins() -> None:
+    from fastapi.testclient import TestClient
+
+    from app.core.config import get_settings
+    from app.main import create_app
+
+    origin = get_settings().cors_origins[0]
+    preflight = TestClient(create_app()).options(
+        "/api/health",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization,sentry-trace,baggage",
+        },
+    )
+    assert preflight.status_code == 200
+    allowed = preflight.headers["access-control-allow-headers"].lower()
+    assert "sentry-trace" in allowed and "baggage" in allowed

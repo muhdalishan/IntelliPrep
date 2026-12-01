@@ -67,8 +67,12 @@ def _count(response: Any) -> None:
     record_tokens(getattr(getattr(response, "usage", None), "total_tokens", 0) or 0)
 
 
-def _model_options() -> dict[str, Any]:
-    model = get_settings().openai_model
+def _model_options(fast: bool = False) -> dict[str, Any]:
+    settings = get_settings()
+    # Spoken conversation uses a quicker model so Nova answers in a few seconds.
+    model = (
+        settings.openai_fast_model if fast and settings.openai_fast_model else settings.openai_model
+    )
     options: dict[str, Any] = {"model": model}
     if model.startswith(("gpt-5", "o")):
         # Reasoning models: study content doesn't need deep reasoning, and low effort is faster.
@@ -118,6 +122,7 @@ async def generate_structured[T: BaseModel](
     input: str | list[dict[str, Any]],
     schema: type[T],
     max_output_tokens: int = 6000,
+    fast: bool = False,
 ) -> T:
     try:
         response = await _client().responses.parse(
@@ -125,7 +130,7 @@ async def generate_structured[T: BaseModel](
             input=input,
             text_format=schema,
             max_output_tokens=max_output_tokens,
-            **_model_options(),
+            **_model_options(fast),
         )
     except openai.RateLimitError as exc:
         raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
@@ -159,3 +164,50 @@ async def embed(texts: list[str]) -> list[list[float]]:
 def as_vector(values: list[float]) -> str:
     """pgvector's text form, for passing an embedding as a query parameter."""
     return "[" + ",".join(f"{v:.7f}" for v in values) + "]"
+
+
+# Voice -----------------------------------------------------------------------------------------
+
+# Only a word list: a hint that describes the situation can make the model answer a spoken
+# question instead of writing it down.
+TRANSCRIBE_HINT = (
+    "Glossary: AVL tree, Dijkstra, BFS, DFS, hashing, heap, normalization, integration, "
+    "derivative, Nova, IntelliPrep. Urdu and English may be mixed."
+)
+
+
+async def transcribe(audio: bytes, filename: str, mime_type: str) -> str:
+    """What was said in a short recording (webm, mp4, ogg, wav or mp3)."""
+    settings = get_settings()
+    try:
+        response = await _client().audio.transcriptions.create(
+            model=settings.openai_transcribe_model,
+            file=(filename, audio, mime_type),
+            prompt=TRANSCRIBE_HINT,
+        )
+    except openai.RateLimitError as exc:
+        raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
+    except openai.APIError as exc:
+        raise AIUnavailable("Couldn't hear that clearly. Try again.") from exc
+    _count(response)
+    return (getattr(response, "text", "") or "").strip()
+
+
+async def speak(text: str) -> bytes:
+    """A natural spoken version of a reply, as MP3."""
+    settings = get_settings()
+    try:
+        response = await _client().audio.speech.create(
+            model=settings.openai_speech_model,
+            voice=settings.openai_voice,
+            input=text,
+            instructions="Warm, clear and encouraging, like a friendly tutor. Natural pace.",
+            response_format="mp3",
+        )
+    except openai.RateLimitError as exc:
+        raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
+    except openai.APIError as exc:
+        raise AIUnavailable("The voice service didn't respond.") from exc
+    # Speech isn't billed in tokens; count about one token per four characters for the budget.
+    record_tokens(max(1, len(text) // 4))
+    return response.content

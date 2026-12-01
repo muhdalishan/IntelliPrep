@@ -9,7 +9,8 @@ subject's documents (or all their subjects when none is open), and the best pass
 model with their file and page, which come back as sources the app shows under the reply.
 """
 
-from datetime import datetime
+import re
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -46,18 +47,29 @@ Section = Literal[
 
 
 class Action(BaseModel):
-    type: Literal["add_note", "set_reminder", "add_task", "open_section"]
+    type: Literal["add_note", "set_reminder", "add_task", "open_section", "set_exam_date"]
     subject_id: str | None
     title: str | None
     content: str | None
+    """For notes: the note itself, in markdown (key points, formulas, examples)."""
     due: str | None
-    """Local date and time for reminders, YYYY-MM-DDTHH:MM."""
+    """Reminders: local date and time, YYYY-MM-DDTHH:MM. Exam dates: YYYY-MM-DD."""
     section: Section | None
+
+
+class Suggestion(BaseModel):
+    action: Action
+    reason: str
+    """One short line the student sees, e.g. "Your exam is on Friday"."""
 
 
 class _Decision(BaseModel):
     reply: str
+    speech: str
     actions: list[Action]
+    suggestions: list[Suggestion]
+    follow_ups: list[str]
+    end_conversation: bool
 
 
 class SubjectRef(BaseModel):
@@ -67,7 +79,7 @@ class SubjectRef(BaseModel):
 
 class Turn(BaseModel):
     role: Literal["user", "assistant"]
-    text: str = Field(max_length=4_000)
+    text: str = Field(max_length=6_000)
 
 
 class CommandRequest(BaseModel):
@@ -76,60 +88,115 @@ class CommandRequest(BaseModel):
     now: str = Field(description="The student's local date and time, e.g. 2026-11-02T21:15 Mon")
     subjects: list[SubjectRef] = Field(default_factory=list, max_length=50)
     current_subject_id: str | None = Field(default=None, max_length=64)
-    history: list[Turn] = Field(default_factory=list, max_length=12)
+    history: list[Turn] = Field(default_factory=list, max_length=16)
     voice: bool = Field(default=False, description="Spoken to: the reply is read aloud")
 
 
 class CommandResponse(BaseModel):
     reply: str
+    """The full answer for the screen, in markdown."""
+    speech: str
+    """What to say out loud: short, plain, no markdown."""
     actions: list[Action]
+    """Things the student asked for, done now."""
+    suggestions: list[Suggestion] = Field(default_factory=list)
+    """Things worth doing that the student didn't ask for; shown for them to accept."""
     skipped: list[str]
     """Actions the model proposed that couldn't be carried out, in plain words."""
+    follow_ups: list[str] = Field(default_factory=list)
+    """Short questions the student might ask next."""
+    end_conversation: bool = False
+    """The student said goodbye or asked to stop: hands-free listening ends."""
     sources: list[Source] = Field(default_factory=list)
     """The student's own notes the reply drew on."""
 
 
-SPOKEN = """The student is talking to you out loud and your reply is read aloud: one to three
-short spoken sentences, no lists, no markdown, no emoji. Ask a follow-up question when it helps."""
-
-TYPED = """The student typed this. For study questions, answer like a patient, encouraging
-teacher: explain step by step, give an example or a memory hook for hard ideas, and check
-understanding with a quick question when useful. Use short paragraphs, '-' bullets, numbered
-steps and **bold** for key terms; no headings, no emoji. For requests that are only actions,
-reply in one sentence."""
-
-
 def _instructions(name: str, voice: bool) -> str:
-    return f"""You are {name}, a university student's personal study assistant and tutor, for
-students in Pakistan preparing for exams.
-{SPOKEN if voice else TYPED}
+    talking = (
+        "The student is TALKING to you and hears `speech` read aloud; they also see `reply`, "
+        "so keep `reply` focused (under about 150 words) unless they ask for detail."
+        if voice
+        else "The student typed this and reads `reply`. Still fill `speech` (short, spoken)."
+    )
+    return f"""You are {name}, a warm, sharp study assistant and tutor for university students in
+Pakistan preparing for exams. You understand what they mean, not just what they literally said:
+use the recent conversation to resolve "it", "that", "the second one", "same for OS" and follow-ups.
+If a request is genuinely ambiguous, ask one short clarifying question instead of guessing.
 
-You can do things for the student by adding actions:
-- add_note: save a note (title + content) to a subject's board.
-- set_reminder: a reminder with a message in title and a due local time as YYYY-MM-DDTHH:MM.
-  Resolve words like "tomorrow", "tonight", "in 2 hours" or "Friday at 9" from the current time.
-  If no time is given, ask for one instead of guessing.
-- add_task: add a study task (title) to a subject's plan.
-- open_section: take the student to a section; use subject_id for subject sections, or the
-  "dashboard" section for the home screen.
-Use subject_id only from the subject list. If the student doesn't name a subject, use the current
-subject; if there is none and one is needed, ask which subject. When you do something, confirm it
-briefly in the reply ("Done, I'll remind you tomorrow at 9."). Never claim to do anything that isn't
-in actions. If the student just asks a study question, answer it with no actions.
-Fill fields an action doesn't use with null.
-When passages from the student's notes are given, base study answers on them first and mention
-where an idea comes from, e.g. (Lecture 4.pdf, p. 12). If they don't cover the question, answer
-from general knowledge and say it isn't in their notes."""
+{talking}
+
+reply (shown on screen, markdown):
+- Study questions: teach like an excellent tutor. Open with the answer itself in 1-2 sentences
+  (never write labels like "Direct answer:" or "Step-by-step:"),
+  then explain step by step with a concrete example, and end with a memory hook or a quick check
+  question when useful. Match length to the question: a definition is 2-4 sentences; "explain"
+  or "how does X work" gets a fuller answer with structure.
+- Formatting: short paragraphs; "-" bullets; numbered steps for procedures; **bold** key terms;
+  `code` for identifiers; fenced code blocks with a language for code; ALWAYS a markdown table
+  when comparing two or more things (e.g. BFS vs DFS: rows for order, data structure, time);
+  LaTeX math as $...$ inline or $$...$$ on its own lines; "###" headings only
+  for long answers with distinct parts. No emoji. Never pad.
+- Requests that are only actions: one friendly sentence confirming what you did.
+- Small talk: be brief and human.
+
+speech (read aloud): 1-3 natural spoken sentences, no markdown, symbols or lists; say formulas in
+words. For long answers, give the gist and say the details are on screen.
+
+actions: ONLY what the student explicitly asked you to do ("remind me", "save/note this",
+"make notes", "add to my plan", "set my exam date", "open"), done now. Statements and feelings
+("my exam is on 15 Dec", "I keep forgetting X", "I have a quiz Friday") are never actions: offer
+them as suggestions instead, and still help with what they said (e.g. explain X briefly).
+- add_note: title + content (markdown). "Make notes on X" / "note this" / "save that" means write
+  real study notes in content: the key points, definitions, formulas and an example from the
+  conversation or your explanation, not just a title.
+- set_reminder: message in title; due as local YYYY-MM-DDTHH:MM. Resolve "tomorrow", "tonight",
+  "in 2 hours", "Friday at 9" from the current time. If no time is given, ask for one.
+- add_task: a study task (title) for a subject's plan.
+- set_exam_date: due as YYYY-MM-DD for the subject's exam.
+- open_section: take the student to a section; "dashboard" for the home screen.
+Use subject_id only from the subject list; default to the current subject. Notes may have no
+subject (they go to the student's own board); tasks and exam dates need one, so ask if unclear.
+Never claim to have done something that isn't in actions. Fill unused fields with null.
+
+suggestions: things the student did NOT ask for but would clearly want, noticed in what they said
+(at most 2, often none). Examples: they mention "my DSA exam is on 12 Dec" -> set_exam_date and a
+revision reminder the evening before; they say "I always forget the AVL cases" -> a note with
+them; they plan to "finish chapter 3 by Friday" -> a task. reason: at most 10 words, e.g.
+"You mentioned your exam date". Offer them only here, not in reply or follow_ups.
+Never suggest something already in actions, or that they declined.
+
+follow_ups: 2-3 study questions the student might ask next, each under 8 words, in their voice, e.g.
+"Show me a worked example" or "Quiz me on this" (empty for small talk or actions).
+end_conversation: true only when they say goodbye, thanks-that's-all, or ask you to stop.
+
+When passages from the student's notes are given, base study answers on them first and cite
+inline like (Lecture 4.pdf, p. 12). If they don't cover it, answer from general knowledge and
+say it isn't in their notes."""
+
+
+# Words that make a message a request to do something. Without one, whatever the model wants to
+# do becomes a suggestion the student approves, so nothing changes from a passing remark.
+ASKING = re.compile(
+    r"\b(" + "remind|reminder|alarm|note|notes|save|saving|add|set|make|create|put|write|"
+    r"schedule|open|go to|take me|show me|book|record|remember|track|mark|update|"
+    r"change" + r")\b",
+    re.IGNORECASE,
+)
+
+
+def _asked(message: str) -> bool:
+    return bool(ASKING.search(message))
 
 
 def _validate(
-    actions: list[Action], subject_ids: set[str], now: datetime | None
+    actions: list[Action], subject_ids: set[str], now: datetime | None, current: str | None
 ) -> tuple[list[Action], list[str]]:
     kept: list[Action] = []
     skipped: list[str] = []
     for action in actions:
         if action.subject_id not in subject_ids:
-            action = action.model_copy(update={"subject_id": None})
+            fallback = current if current in subject_ids else None
+            action = action.model_copy(update={"subject_id": fallback})
         if action.type == "set_reminder":
             try:
                 due = datetime.fromisoformat(action.due or "")
@@ -140,14 +207,24 @@ def _validate(
                 skipped.append("A reminder time was already in the past, so it wasn't set.")
                 continue
             action = action.model_copy(update={"due": due.strftime("%Y-%m-%dT%H:%M")})
+        if action.type == "set_exam_date":
+            try:
+                exam = date.fromisoformat((action.due or "")[:10])
+            except ValueError:
+                skipped.append("The exam date wasn't clear, so it wasn't saved.")
+                continue
+            if action.subject_id is None:
+                skipped.append("I didn't know which subject the exam is for.")
+                continue
+            action = action.model_copy(update={"due": exam.isoformat()})
         if (
             action.type in ("add_note", "add_task", "set_reminder")
             and not (action.title or "").strip()
         ):
             skipped.append(f"A {action.type.replace('_', ' ')} had no text, so it was skipped.")
             continue
-        if action.type in ("add_note", "add_task") and action.subject_id is None:
-            skipped.append(f"I didn't know which subject to {action.type.replace('_', ' ')} to.")
+        if action.type == "add_task" and action.subject_id is None:
+            skipped.append("I didn't know which subject to add the task to.")
             continue
         if action.type == "open_section" and action.section is None:
             continue
@@ -184,7 +261,7 @@ async def command(
     )
     conversation = "\n".join(
         f"{'Student' if t.role == 'user' else body.assistant_name}: {t.text}"
-        for t in body.history[-8:]
+        for t in body.history[-12:]
     )
     passages = await find_notes(
         sessions, user, _subject_uuid(body.current_subject_id), body.message
@@ -195,15 +272,48 @@ async def command(
         f"\n\nStudent: {body.message}"
     )
 
+    # Spoken conversation needs a quick turn-around; typed questions get the deeper pass.
     decision = await llm.generate_structured(
-        _instructions(body.assistant_name, body.voice), prompt, _Decision
+        _instructions(body.assistant_name, body.voice),
+        prompt,
+        _Decision,
+        fast=body.voice,
     )
 
     try:
         now = datetime.fromisoformat(body.now.split(" ")[0])
     except ValueError:
         now = None
-    actions, skipped = _validate(decision.actions, {s.id for s in body.subjects}, now)
+    subject_ids = {s.id for s in body.subjects}
+    current = body.current_subject_id
+    actions, skipped = _validate(decision.actions, subject_ids, now, current)
+    proposals = list(decision.suggestions)
+    if not _asked(body.message):
+        # Nothing was asked for: anything the model wanted to do is offered instead.
+        proposals = [
+            Suggestion(action=a, reason="You mentioned this")
+            for a in actions
+            if a.type != "open_section"
+        ] + proposals
+        actions = [a for a in actions if a.type == "open_section"]
+    offered, _ = _validate([s.action for s in proposals], subject_ids, now, current)
+    suggestions: list[Suggestion] = []
+    for action in offered:
+        duplicate = any(a.type == action.type and a.title == action.title for a in actions) or any(
+            s.action.type == action.type and s.action.due == action.due for s in suggestions
+        )
+        if duplicate or len(suggestions) == 2:
+            continue
+        reason = next((s.reason for s in proposals if s.action.title == action.title), "")
+        suggestions.append(Suggestion(action=action, reason=reason[:160]))
+    reply = decision.reply.strip() or decision.speech.strip()
     return CommandResponse(
-        reply=decision.reply, actions=actions, skipped=skipped, sources=sources(passages, limit=4)
+        reply=reply,
+        speech=(decision.speech.strip() or reply)[:1_500],
+        actions=actions,
+        suggestions=suggestions,
+        skipped=skipped,
+        follow_ups=[f.strip() for f in decision.follow_ups if f.strip()][:3],
+        end_conversation=decision.end_conversation,
+        sources=sources(passages, limit=4),
     )

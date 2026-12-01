@@ -56,6 +56,10 @@ export const toSubject = (remote: AccountSubject): Subject & { owned: boolean; s
 export const listAccountSubjects = () => apiFetch<AccountSubject[]>("/workspace/subjects");
 
 /** Deletes a subject you own from your account, with everything saved under it. */
+/** Sets (or clears, with null) the exam date of a subject you own. */
+export const setExamDate = (subjectId: string, examDate: string | null) =>
+  apiFetch<{ id: string; exam_date: string | null }>(`/workspace/subjects/${subjectId}`, { method: "PATCH", body: JSON.stringify({ exam_date: examDate }) });
+
 export const deleteAccountSubject = (subjectId: string) => apiFetch<void>(`/workspace/subjects/${subjectId}`, { method: "DELETE" });
 
 const json = (method: string, body?: unknown): RequestInit => ({

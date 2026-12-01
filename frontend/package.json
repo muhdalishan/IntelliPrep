@@ -10,15 +10,22 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@daily-co/daily-js": "^0.95.0",
+    "@sentry/react": "^11.13.0",
     "@supabase/supabase-js": "^2.119.2",
     "clsx": "^2.1.1",
     "katex": "^0.16.47",
     "lucide-react": "^0.555.0",
     "perfect-freehand": "^1.2.2",
+    "posthog-js": "^1.450.0",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
+    "react-markdown": "^10.1.0",
     "react-router-dom": "^7.10.1",
     "recharts": "^3.5.1",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "tailwind-merge": "^3.4.0"
   },
   "devDependencies": {

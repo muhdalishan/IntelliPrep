@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     scheduler_enabled: bool = True
     scheduler_interval_seconds: int = 60
     n8n_webhook_url: str = ""
+    # Email straight from the backend through Resend (preferred over n8n for email when set).
+    # EMAIL_FROM like "IntelliPrep <reminders@yourdomain.com>"; onboarding@resend.dev to try it.
+    resend_api_key: str = ""
+    email_from: str = ""
     n8n_webhook_secret: str = ""
     telegram_bot_username: str = ""
     # SMS and WhatsApp through Twilio. The WhatsApp sender looks like "whatsapp:+14155238886".
@@ -49,17 +53,29 @@ class Settings(BaseSettings):
     vapid_private_key: str = ""
     vapid_subject: str = ""
 
-    # Video meetings in study groups connect browsers directly (WebRTC). A TURN relay lets calls
-    # through strict networks (some mobile data and campus Wi-Fi); without one, public STUN only.
-    # TURN_URLS is a JSON list, e.g. ["turn:global.relay.metered.ca:80"].
-    turn_urls: list[str] = []
-    turn_username: str = ""
-    turn_credential: str = ""
+    # Video meetings in study groups run on Daily (daily.co). Without a key, meetings are off.
+    daily_api_key: str = ""
+
+    # Error tracking (sentry.io). Without a DSN nothing is sent.
+    sentry_dsn: str = ""
+
+    # Short topic videos beside weak topics and summaries (YouTube Data API v3).
+    youtube_api_key: str = ""
+
+    # The API's public address (e.g. https://intelliprep-api.onrender.com/api), for links that
+    # leave the app such as calendar feeds. Worked out from the request when empty.
+    public_api_url: str = ""
 
     # AI provider for generation and embeddings: "openai" or "anthropic"
     llm_provider: str = "openai"
     openai_api_key: str = ""
     openai_model: str = "gpt-5-mini"
+    # A quicker model for spoken conversation with Nova (empty: use OPENAI_MODEL).
+    openai_fast_model: str = "gpt-4.1-mini"
+    # Nova's voice: speech to text for what students say, text to speech for its replies.
+    openai_transcribe_model: str = "gpt-4o-mini-transcribe"
+    openai_speech_model: str = "gpt-4o-mini-tts"
+    openai_voice: str = "nova"
     anthropic_api_key: str = ""
     voyage_api_key: str = ""
 

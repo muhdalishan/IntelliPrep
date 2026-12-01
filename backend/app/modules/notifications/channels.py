@@ -2,8 +2,9 @@
 
 - app: shown (and spoken by Nova) while IntelliPrep is open; delivery just makes it appear in
   the inbox the app checks.
-- telegram, email: handed to the n8n workflow, which sends the message. The request body is
-  signed with HMAC-SHA256 so nobody else can make the workflow send messages.
+- email: sent by the backend through Resend when it's set up, otherwise through n8n.
+- telegram (and email without Resend): handed to the n8n workflow, which sends the message. The
+  request body is signed with HMAC-SHA256 so nobody else can make the workflow send messages.
 - sms, whatsapp: sent through Twilio to the phone number in the student's profile.
 - push: a Web Push notification to every browser the student allowed, even with the app closed.
 
@@ -21,6 +22,7 @@ from typing import Any, Literal
 import httpx
 from fastapi.concurrency import run_in_threadpool
 
+from app.core import email as mail
 from app.core.config import get_settings
 
 log = logging.getLogger(__name__)
@@ -52,9 +54,9 @@ def available_channels() -> list[Channel]:
     """Channels this server can deliver to right now."""
     settings = get_settings()
     channels: list[Channel] = ["app"]
-    if settings.n8n_webhook_url:
-        if settings.telegram_bot_username:
-            channels.append("telegram")
+    if settings.n8n_webhook_url and settings.telegram_bot_username:
+        channels.append("telegram")
+    if settings.n8n_webhook_url or mail.email_ready():
         channels.append("email")
     if settings.vapid_public_key and settings.vapid_private_key and settings.vapid_subject:
         channels.append("push")
@@ -173,6 +175,21 @@ async def _deliver_twilio(channel: Channel, reminder: dict[str, Any], text: str)
     return _status_failure(response.status_code, "The message service")
 
 
+async def _deliver_email(reminder: dict[str, Any], text: str) -> Delivery:
+    address = reminder.get("email")
+    if not address:
+        return Delivery(ok=False, error="Your account has no email address.")
+    try:
+        response = await mail.send_email(address, f"Reminder: {text[:80]}", f"⏰ {text}")
+    except httpx.HTTPError as exc:
+        reason = f"Couldn't reach the email service ({type(exc).__name__})."
+        return Delivery(ok=False, retry=True, error=reason)
+    if response.is_success:
+        return Delivery(ok=True)
+    log.warning("Resend refused an email: %s", response.text[:300])
+    return _status_failure(response.status_code, "The email service")
+
+
 async def deliver(
     reminder: dict[str, Any], send: Sender = post_json, push: PushSender = web_push
 ) -> Delivery:
@@ -192,6 +209,8 @@ async def deliver(
         return await _deliver_push(reminder, text, push)
     if channel in ("sms", "whatsapp"):
         return await _deliver_twilio(channel, reminder, f"IntelliPrep reminder: {text}")
+    if channel == "email" and mail.email_ready():
+        return await _deliver_email(reminder, text)
 
     payload = {
         "event": "reminder",

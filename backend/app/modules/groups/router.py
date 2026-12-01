@@ -4,7 +4,9 @@ Access rules live in the database (migration 20261103000000_study_groups.sql); t
 run as the calling student, so a request can never see or change more than the policies allow.
 """
 
+import asyncio
 import json
+import logging
 import re
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -26,11 +28,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from app.core import files as file_store
+from app.core import llm
+from app.core.config import get_settings
 from app.core.security import CurrentUser, get_current_user
 from app.db.errors import db_errors
-from app.db.session import Sessions, UserDb, service_session, user_session
+from app.db.session import Sessions, UserDb, get_sessionmaker, service_session, user_session
 from app.modules.documents.router import add_document
 from app.modules.groups.live import hub
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/groups", tags=["groups"])
 
@@ -81,6 +87,9 @@ class Attachment(BaseModel):
     filename: str
     content_type: str
     size_bytes: int
+    transcript: str | None = None
+    transcript_status: Literal["pending", "done", "failed"] | None = None
+    """For voice notes: written out in the background after posting."""
 
 
 class ReplyRef(BaseModel):
@@ -311,7 +320,8 @@ async def _hydrate(db: UserDb, group_id: UUID, rows: list[Any]) -> list[Message]
             message.reactions = reactions.get(message.id, [])
         files = await db.execute(
             text(
-                "select id, message_id, filename, content_type, size_bytes from group_attachments "
+                "select id, message_id, filename, content_type, size_bytes, transcript, "
+                "transcript_status from group_attachments "
                 "where group_id = :gid and message_id = any(:ids) order by created_at"
             ),
             {"gid": group_id, "ids": [m.id for m in messages]},
@@ -356,6 +366,67 @@ async def _check_reply(db: UserDb, group_id: UUID, reply_to: int | None) -> int 
             detail="The message you're replying to was deleted.",
         )
     return reply_to
+
+
+def _transcribable(content_type: str) -> bool:
+    """Voice notes and other audio are written out when the AI is set up."""
+    return content_type.startswith("audio/") and bool(get_settings().openai_api_key)
+
+
+_transcribing: set[asyncio.Task[None]] = set()
+
+
+async def _start_transcript(
+    group_id: UUID, attachment_id: UUID, filename: str, content_type: str, data: bytes
+) -> None:
+    """Starts writing out a voice note without holding up the request.
+
+    Background tasks run before the request's transaction commits, so the work is detached: the
+    message is saved and shown straight away, and the transcript follows a few seconds later.
+    """
+    task = asyncio.create_task(
+        _transcribe_voice_note(group_id, attachment_id, filename, content_type, data)
+    )
+    _transcribing.add(task)
+    task.add_done_callback(_transcribing.discard)
+
+
+async def _transcribe_voice_note(
+    group_id: UUID, attachment_id: UUID, filename: str, content_type: str, data: bytes
+) -> None:
+    """Writes out a voice note after it's posted, then shows the text to everyone in the group."""
+    try:
+        transcript: str | None = (await llm.transcribe(data, filename, content_type))[:20_000]
+        outcome = "done"
+    except Exception:
+        log.warning("Transcribing voice note %s failed", attachment_id, exc_info=True)
+        transcript, outcome = None, "failed"
+    # The note's row is committed when the request finishes; wait for it if we got here first.
+    for _ in range(40):
+        async with service_session(get_sessionmaker()) as db:
+            saved = (
+                await db.execute(
+                    text(
+                        "update group_attachments set transcript = :t, transcript_status = :s "
+                        "where id = :id returning 1"
+                    ),
+                    {"t": transcript, "s": outcome, "id": attachment_id},
+                )
+            ).first()
+        if saved:
+            break
+        await asyncio.sleep(0.25)
+    else:
+        return  # the message was deleted, or never saved
+    await hub.publish(
+        group_id,
+        {
+            "type": "transcript",
+            "attachment_id": str(attachment_id),
+            "text": transcript,
+            "status": outcome,
+        },
+    )
 
 
 def _announce(background: BackgroundTasks, group_id: UUID, event: dict[str, Any]) -> None:
@@ -537,9 +608,10 @@ async def post_files(
                     await db.execute(
                         text(
                             "insert into group_attachments (message_id, group_id, "
-                            "filename, content_type, size_bytes, data, storage_path) "
-                            "values (:mid, :gid, :name, :kind, :size, :data, :path) "
-                            "returning id, filename, content_type, size_bytes"
+                            "filename, content_type, size_bytes, data, storage_path, "
+                            "transcript_status) "
+                            "values (:mid, :gid, :name, :kind, :size, :data, :path, :status) "
+                            "returning id, filename, content_type, size_bytes, transcript_status"
                         ),
                         {
                             "mid": row["id"],
@@ -547,6 +619,7 @@ async def post_files(
                             "name": name,
                             "kind": kind,
                             "size": len(data),
+                            "status": "pending" if _transcribable(kind) else None,
                             **(await _stash(group_id, name, kind, data)),
                         },
                     )
@@ -555,6 +628,8 @@ async def post_files(
                 .one()
             )
             attachments.append(Attachment(**saved))
+            if _transcribable(kind):
+                background.add_task(_start_transcript, group_id, saved["id"], name, kind, data)
     author = (
         await db.execute(
             text("select full_name from group_member_list(:gid) where user_id = :uid"),
