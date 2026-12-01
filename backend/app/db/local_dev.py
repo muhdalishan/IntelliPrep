@@ -8,6 +8,7 @@ security policies apply as in production.
 """
 
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from app.core.security import DEV_USERS
 
@@ -15,6 +16,17 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 DATA_DIR = BACKEND_DIR / ".localdb"
 MIGRATIONS_DIR = BACKEND_DIR / "supabase" / "migrations"
 DATABASE_NAME = "intelliprep"
+
+
+def with_database(uri: str, name: str) -> str:
+    """The same server address pointing at another database.
+
+    Only the path changes. On Linux and macOS pgserver gives a socket address such as
+    postgresql://postgres:@/postgres?host=/tmp/pg, whose socket folder must stay as it is.
+    """
+    parts = urlsplit(uri)
+    return urlunsplit(parts._replace(path=f"/{name}"))
+
 
 SUPABASE_STANDIN = """
 create schema if not exists auth;
@@ -96,7 +108,7 @@ def start_local_database(data_dir: Path = DATA_DIR, keep_running: bool = True) -
         ).fetchone()
         if not exists:
             conn.execute(f"create database {DATABASE_NAME}")
-    uri = f"{base.rsplit('/', 1)[0]}/{DATABASE_NAME}"
+    uri = with_database(base, DATABASE_NAME)
     apply_schema(uri)
     seed_dev_users(uri)
     return uri.replace("postgresql://", "postgresql+asyncpg://", 1)

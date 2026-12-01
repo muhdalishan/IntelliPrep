@@ -1,0 +1,19 @@
+"""The local and test databases are reached by swapping only the database name in the address."""
+
+from app.db.local_dev import with_database
+
+
+def test_socket_address_keeps_its_folder() -> None:
+    # Linux and macOS (CI): pgserver gives a Unix socket folder in the query string.
+    base = "postgresql://postgres:@/postgres?host=/tmp/pytest-of-runner/pytest-0/pg0"
+    assert with_database(base, "intelliprep") == (
+        "postgresql://postgres:@/intelliprep?host=/tmp/pytest-of-runner/pytest-0/pg0"
+    )
+
+
+def test_tcp_address_changes_only_the_name() -> None:
+    # Windows: pgserver listens on a local port.
+    base = "postgresql://postgres:@127.0.0.1:58671/postgres"
+    assert (
+        with_database(base, "intelliprep") == "postgresql://postgres:@127.0.0.1:58671/intelliprep"
+    )

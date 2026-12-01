@@ -15,7 +15,7 @@ pgserver = pytest.importorskip("pgserver")
 from psycopg.rows import dict_row  # noqa: E402
 from psycopg.types.json import Jsonb  # noqa: E402
 
-from app.db.local_dev import apply_schema  # noqa: E402
+from app.db.local_dev import apply_schema, with_database  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -25,7 +25,7 @@ def pg_uri(tmp_path_factory) -> str:
     name = f"intelliprep_test_{uuid4().hex[:8]}"
     with psycopg.connect(base, autocommit=True) as conn:
         conn.execute(f"create database {name}")
-    uri = f"{base.rsplit('/', 1)[0]}/{name}"
+    uri = with_database(base, name)
     apply_schema(uri)
     return uri
 
