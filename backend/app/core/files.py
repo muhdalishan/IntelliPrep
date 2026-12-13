@@ -37,9 +37,19 @@ def _base() -> str:
     return f"{get_settings().supabase_url.rstrip('/')}/storage/v1"
 
 
-def _headers() -> dict[str, str]:
+def supabase_admin_headers() -> dict[str, str]:
+    """Headers for Supabase's admin APIs (Storage, Auth admin) with the server's key.
+
+    Works with both kinds of key: a legacy service_role key is a JWT and also goes in the
+    Authorization header; a new secret key (sb_secret_...) goes only in `apikey`, and Supabase
+    turns it into a service-role token itself."""
     key = get_settings().supabase_service_role_key
+    if key.startswith("sb_secret_"):
+        return {"apikey": key}
     return {"Authorization": f"Bearer {key}", "apikey": key}
+
+
+_headers = supabase_admin_headers
 
 
 def _object_url(path: str) -> str:

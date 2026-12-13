@@ -261,3 +261,16 @@ def test_weekly_summary_reads_like_a_note() -> None:
         "", {"cards": 0, "quizzes": 0, "quiz_average": None, "uploads": 0, "upcoming": 0}
     )
     assert "No study logged this week" in quiet
+
+
+def test_supabase_admin_headers_for_both_kinds_of_key(monkeypatch) -> None:
+    from app.core.config import get_settings
+    from app.core.files import supabase_admin_headers
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "supabase_service_role_key", "eyJhbGciOiJIUzI1NiJ9.legacy")
+    legacy = supabase_admin_headers()
+    assert legacy["apikey"] == legacy["Authorization"].removeprefix("Bearer ")
+    # New secret keys aren't JWTs: Supabase wants them only in `apikey`.
+    monkeypatch.setattr(settings, "supabase_service_role_key", "sb_secret_abc123")
+    assert supabase_admin_headers() == {"apikey": "sb_secret_abc123"}

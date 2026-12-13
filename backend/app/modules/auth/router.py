@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from app.core.config import get_settings
+from app.core.files import supabase_admin_headers
 from app.core.security import DEV_USERS, CurrentUser, get_current_user
 from app.core.streaks import local_today
 from app.core.usage import UsageStore, get_usage_store
@@ -85,11 +86,10 @@ async def delete_account(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Account deletion isn't set up on this server yet.",
         )
-    key = settings.supabase_service_role_key
     async with httpx.AsyncClient(timeout=20) as client:
         response = await client.delete(
             f"{settings.supabase_url.rstrip('/')}/auth/v1/admin/users/{user.id}",
-            headers={"Authorization": f"Bearer {key}", "apikey": key},
+            headers=supabase_admin_headers(),
         )
     if response.status_code not in (200, 204, 404):
         raise HTTPException(
