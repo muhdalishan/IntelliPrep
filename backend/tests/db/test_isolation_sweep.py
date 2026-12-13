@@ -153,7 +153,9 @@ def test_strangers_and_group_mates_see_only_what_they_should(client, factory, db
                 except psycopg.errors.InsufficientPrivilege:
                     gone = []
             assert gone == [], table
-    assert db.conn.execute("select count(*) as n from subjects").fetchone()["n"] == 3
+    # Alice still has all three seeded subjects (other tests may leave subjects of their own).
+    left = db.conn.execute("select count(*) as n from subjects where user_id = %s", (alice,))
+    assert left.fetchone()["n"] == 3
 
     # Carol shares a group with Alice: she sees the shared subject, never Alice's own records.
     with db.as_user(carol) as conn:
