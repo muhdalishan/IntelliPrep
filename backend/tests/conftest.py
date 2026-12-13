@@ -24,6 +24,14 @@ class FakeJwksClient:
         return SimpleNamespace(key=self._public_key)
 
 
+@pytest.fixture(autouse=True)
+def fixed_option_order(monkeypatch):
+    """Tests fake the AI with known answers, so options keep their order unless a test asks."""
+    from app.core import schemas
+
+    monkeypatch.setattr(schemas, "mix_options", lambda q: q)
+
+
 @pytest.fixture
 def signing_key():
     return ec.generate_private_key(ec.SECP256R1())

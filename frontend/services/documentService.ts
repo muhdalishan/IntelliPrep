@@ -13,7 +13,7 @@ export interface StoredDocument {
   id: string;
   subject_id: string;
   filename: string;
-  format: "pdf" | "text";
+  format: "pdf" | "text" | "pptx" | "audio";
   status: "uploaded" | "processing" | "completed" | "failed";
   failure_reason: string | null;
   page_count: number | null;
@@ -21,6 +21,8 @@ export interface StoredDocument {
   chunk_count: number;
   created_at: string;
   owned: boolean;
+  /** A recording's text, returned once on upload. */
+  transcript?: string | null;
 }
 
 export interface Citation {
@@ -49,8 +51,16 @@ export interface NotesExchange {
   answer: string;
 }
 
-/** Files the search index accepts: PDFs and plain text. */
-export const isIndexable = (file: File) => isPdf(file) || /\.(txt|md|csv)$/i.test(file.name);
+/** Slide decks and lecture recordings, read by the backend like PDFs. */
+export const isDeck = (file: File) => /\.pptx$/i.test(file.name);
+export const isRecording = (file: File) => file.type.startsWith("audio/") || /\.(mp3|m4a|wav|webm|ogg)$/i.test(file.name);
+
+/** Every kind of study file the app reads, for file pickers. */
+export const STUDY_FILE_ACCEPT = ".pdf,.pptx,.txt,.md,.csv,.mp3,.m4a,.wav,.webm,.ogg,audio/*";
+
+/** Files the search index accepts: PDFs, decks, recordings and plain text. */
+export const isIndexable = (file: File) =>
+  isPdf(file) || isDeck(file) || isRecording(file) || /\.(txt|md|csv)$/i.test(file.name);
 
 /** Saves a file to an account subject; the server makes it searchable in the background. */
 export const uploadDocument = (subjectId: string, file: File) => {
@@ -83,22 +93,22 @@ export const askNotes = (subjectId: string | null, question: string, history: No
 export const isPdf = (file: File) =>
   file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
 
-/** Sends a PDF to the backend and gets its text back, page by page (scanned pages read too). Nothing is stored. */
+/** Sends a PDF, deck or recording to the backend and gets its text back (scanned pages read, recordings transcribed). Nothing is stored. */
 export const extractPdf = async (file: File): Promise<ExtractedDocument> => {
   const form = new FormData();
   form.append("file", file);
   return apiFetch<ExtractedDocument>("/documents/extract", { method: "POST", body: form });
 };
 
-/** Reads an uploaded file as study text: PDFs go through the backend, text files are read here. */
+/** Reads an uploaded file as study text: PDFs, decks and recordings go through the backend, text files are read here. */
 export const readStudyFile = async (file: File): Promise<{ content: string; note?: string }> => {
-  if (!isPdf(file)) {
+  if (!isPdf(file) && !isDeck(file) && !isRecording(file)) {
     return { content: await file.text() };
   }
   try {
     const doc = await extractPdf(file);
     const notes: string[] = [];
-    if (doc.empty_pages.length) {
+    if (doc.empty_pages.length && isPdf(file)) {
       notes.push(
         `${doc.empty_pages.length} of ${doc.page_count} pages had no readable text ` +
         `(pages ${doc.empty_pages.slice(0, 10).join(", ")}${doc.empty_pages.length > 10 ? ", …" : ""}). ` +
@@ -106,7 +116,9 @@ export const readStudyFile = async (file: File): Promise<{ content: string; note
       );
     }
     if (!doc.text.trim()) {
-      throw new ApiError(422, "No text could be read from this PDF. It may be fully scanned.");
+      throw new ApiError(422, isRecording(file)
+        ? "No speech could be heard in this recording."
+        : isDeck(file) ? "This deck has no text on its slides." : "No text could be read from this PDF. It may be fully scanned.");
     }
     if (doc.text.length > 60_000) {
       notes.push("This document is long; AI features currently read its first ~60,000 characters.");
@@ -114,6 +126,6 @@ export const readStudyFile = async (file: File): Promise<{ content: string; note
     return { content: doc.text, note: notes.join("\n\n") || undefined };
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    throw new ApiError(0, "Can't reach the IntelliPrep server to read this PDF. Is the backend running?");
+    throw new ApiError(0, "Can't reach the IntelliPrep server to read this file. Is the backend running?");
   }
 };

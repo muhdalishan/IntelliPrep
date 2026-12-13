@@ -43,7 +43,9 @@ def ai(monkeypatch):
             if state["extract_fails"]:
                 return _Paper(questions=[])
             lines = re.findall(r"^(\d+)\. (.+?) \[(\d+)\]$", input, flags=re.M)
-            return _Paper(questions=[_Question(number=n, text=t, marks=int(m)) for n, t, m in lines])
+            return _Paper(
+                questions=[_Question(number=n, text=t, marks=int(m)) for n, t, m in lines]
+            )
         if schema is _Labels:
             return _Labels(names=[f"Topic {i}" for i in range(1, input.count("Group ") + 1)])
         raise AssertionError(schema)
@@ -86,13 +88,17 @@ def upload(client, headers, subject_id, year, body=None, name=None):
     return client.post(
         "/api/exam-guess/papers",
         data={"subject_id": subject_id, "year": str(year), "exam": "final"},
-        files={"file": (name or f"final-{year}.txt", (body or PAPERS[year]).encode(), "text/plain")},
+        files={
+            "file": (name or f"final-{year}.txt", (body or PAPERS[year]).encode(), "text/plain")
+        },
         headers=headers,
     )
 
 
 def predictions(client, headers, subject_id):
-    return client.get(f"/api/exam-guess/predictions?subject_id={subject_id}", headers=headers).json()
+    return client.get(
+        f"/api/exam-guess/predictions?subject_id={subject_id}", headers=headers
+    ).json()
 
 
 def test_papers_become_ranked_topics(client, students, ai) -> None:
@@ -103,12 +109,19 @@ def test_papers_become_ranked_topics(client, students, ai) -> None:
     assert first.status_code == 202 and first.json()["status"] == "processing"
     upload(client, alice, subject["id"], 2024)
     early = predictions(client, alice, subject["id"])
-    assert (early["papers"], early["ready"], early["papers_needed"], early["topics"]) == (2, False, 1, [])
+    assert (early["papers"], early["ready"], early["papers_needed"], early["topics"]) == (
+        2,
+        False,
+        1,
+        [],
+    )
 
     upload(client, alice, subject["id"], 2025)
     papers = client.get(f"/api/exam-guess/papers?subject_id={subject['id']}", headers=alice).json()
     assert [(p["year"], p["status"], p["question_count"]) for p in papers] == [
-        (2025, "completed", 2), (2024, "completed", 2), (2023, "completed", 3),
+        (2025, "completed", 2),
+        (2024, "completed", 2),
+        (2023, "completed", 3),
     ]
 
     ranked = predictions(client, alice, subject["id"])
@@ -120,6 +133,17 @@ def test_papers_become_ranked_topics(client, students, ai) -> None:
     assert top["example_questions"][0]["marks"] == 8
     second = ranked["topics"][1]
     assert second["years"] == [2023, 2024] and second["confidence"] < top["confidence"]
+
+    # Drilling into a topic shows every question behind it, newest first.
+    detail = client.get(f"/api/exam-guess/predictions/1?subject_id={subject['id']}", headers=alice)
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["topic"]["topic_name"] == "Topic 1"
+    assert [q["year"] for q in body["questions"]] == [2025, 2024, 2023]
+    missing = client.get(
+        f"/api/exam-guess/predictions/99?subject_id={subject['id']}", headers=alice
+    )
+    assert missing.status_code == 404
 
     # Removing a paper re-ranks; below 3 papers there are no predictions
     paper_2025 = papers[0]["id"]
@@ -138,8 +162,12 @@ def test_failures_and_outsiders(client, students, ai) -> None:
     assert paper["status"] == "failed" and "No questions" in paper["failure_reason"]
 
     assert upload(client, bob, subject["id"], 2023).status_code == 403
-    assert client.get(f"/api/exam-guess/papers?subject_id={subject['id']}", headers=bob).json() == []
+    assert (
+        client.get(f"/api/exam-guess/papers?subject_id={subject['id']}", headers=bob).json() == []
+    )
     assert predictions(client, bob, subject["id"])["papers"] == 0
+    drill = f"/api/exam-guess/predictions/1?subject_id={subject['id']}"
+    assert client.get(drill, headers=bob).status_code == 404
     assert client.delete(f"/api/exam-guess/papers/{paper['id']}", headers=bob).status_code == 404
 
     picture = client.post(

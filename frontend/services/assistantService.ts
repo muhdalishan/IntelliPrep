@@ -1,5 +1,5 @@
 import { Subject } from "../types";
-import { apiFetch, ApiError } from "./apiClient";
+import { apiFetch, ApiError, apiStream } from "./apiClient";
 import { addNote, addReminder, addTask, STORE_EVENT } from "./studyStore";
 import { createTask, isAccountSubjectId, listAccountSubjects, setExamDate } from "./workspaceService";
 import { addNoteToBoard } from "./boardService";
@@ -26,6 +26,8 @@ export interface NoteSource {
   filename: string;
   page_start: number;
   page_end: number;
+  /** The sentence on those pages closest to the answer ("" if none matched well). */
+  quote?: string;
 }
 
 /** Something Nova noticed the student might want, offered for them to accept. */
@@ -71,6 +73,27 @@ const knownSubjects = async () => {
   return [...local, ...remote.filter(r => !local.some(l => l.id === r.id)).map(r => ({ id: r.id, name: r.name }))].slice(0, 50);
 };
 
+const commandBody = async (
+  message: string,
+  assistantName: string,
+  currentSubjectId: string | null,
+  history: AssistantTurn[],
+  voice: boolean,
+) => ({
+  message,
+  assistant_name: assistantName,
+  now: localNow(),
+  subjects: await knownSubjects(),
+  current_subject_id: currentSubjectId,
+  history: history.slice(-12).map(t => ({ role: t.role, text: t.text.slice(0, 6000) })),
+  voice,
+});
+
+const failed = (error: unknown): CommandResult => {
+  const reason = error instanceof ApiError ? error.message : "I can't reach the IntelliPrep server right now.";
+  return { reply: reason, speech: reason, actions: [], suggestions: [], follow_ups: [], end_conversation: false, skipped: [] };
+};
+
 export const sendCommand = async (
   message: string,
   assistantName: string,
@@ -81,20 +104,42 @@ export const sendCommand = async (
   try {
     return await apiFetch<CommandResult>("/assistant/command", {
       method: "POST",
-      body: JSON.stringify({
-        message,
-        assistant_name: assistantName,
-        now: localNow(),
-        subjects: await knownSubjects(),
-        current_subject_id: currentSubjectId,
-        history: history.slice(-12).map(t => ({ role: t.role, text: t.text.slice(0, 6000) })),
-        voice,
-      }),
+      body: JSON.stringify(await commandBody(message, assistantName, currentSubjectId, history, voice)),
     });
   } catch (error) {
-    const reason = error instanceof ApiError ? error.message : "I can't reach the IntelliPrep server right now.";
-    return { reply: reason, speech: reason, actions: [], suggestions: [], follow_ups: [], end_conversation: false, skipped: [] };
+    return failed(error);
   }
+};
+
+/**
+ * Like sendCommand, but the reply is shown as it's written: `onText` gets the reply so far each
+ * time more arrives. Resolves with the full, checked answer (actions, sources...).
+ */
+export const streamCommand = async (
+  message: string,
+  assistantName: string,
+  currentSubjectId: string | null,
+  history: AssistantTurn[],
+  onText: (replySoFar: string) => void,
+): Promise<CommandResult> => {
+  let soFar = '';
+  let result: CommandResult | null = null;
+  try {
+    const body = await commandBody(message, assistantName, currentSubjectId, history, false);
+    await apiStream("/assistant/command/stream", body, line => {
+      if (line.type === 'delta') {
+        soFar += line.text;
+        onText(soFar);
+      } else if (line.type === 'done') {
+        result = line.result as CommandResult;
+      } else if (line.type === 'error') {
+        result = failed(new ApiError(503, line.message));
+      }
+    });
+  } catch (error) {
+    return failed(error);
+  }
+  return result ?? failed(new ApiError(503, "The answer was cut off. Try again."));
 };
 
 const notifyShared = (subjectId: string) =>

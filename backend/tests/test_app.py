@@ -45,7 +45,11 @@ def test_deploy_refuses_to_start_without_required_settings() -> None:
 
     assert Settings(_env_file=None, environment="local").missing_for_deploy() == []
     missing = Settings(
-        _env_file=None, environment="production", supabase_url="", signing_secret="", openai_api_key=""
+        _env_file=None,
+        environment="production",
+        supabase_url="",
+        signing_secret="",
+        openai_api_key="",
     ).missing_for_deploy()
     assert {"SUPABASE_URL", "SIGNING_SECRET", "DATABASE_URL", "OPENAI_API_KEY"} <= set(missing)
     ready = Settings(

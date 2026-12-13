@@ -36,7 +36,9 @@ def test_embed_batches_and_keeps_order(monkeypatch) -> None:
 
 
 def test_embed_errors_become_ai_unavailable(monkeypatch) -> None:
-    monkeypatch.setattr(llm, "_client", lambda: SimpleNamespace(embeddings=FakeEmbeddings(fail=True)))
+    monkeypatch.setattr(
+        llm, "_client", lambda: SimpleNamespace(embeddings=FakeEmbeddings(fail=True))
+    )
     with pytest.raises(llm.AIUnavailable):
         asyncio.run(llm.embed(["hello"]))
 

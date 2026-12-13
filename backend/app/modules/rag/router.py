@@ -19,7 +19,7 @@ from sqlalchemy import text
 from app.core import llm
 from app.core.usage import AIQuota
 from app.db.session import UserDb
-from app.modules.rag.search import Passage, hybrid_search
+from app.modules.rag.search import RERANK_CANDIDATES, Passage, hybrid_search, rerank
 
 router = APIRouter(prefix="/rag", tags=["rag"])
 
@@ -106,7 +106,10 @@ async def ask(body: AskRequest, db: UserDb) -> AskResponse:
     # Meaning search uses the question before it too, so "why?" finds the same topic.
     previous = body.history[-1].question.strip() if body.history else ""
     [vector] = await llm.embed([f"{previous}\n{question}" if previous else question])
-    passages = await hybrid_search(db, body.subject_id, question, vector, body.k)
+    candidates = await hybrid_search(
+        db, body.subject_id, question, vector, max(body.k * 2, RERANK_CANDIDATES)
+    )
+    passages = await rerank(f"{previous}\n{question}" if previous else question, candidates, body.k)
     if not passages:
         return AskResponse(answer=not_found, in_notes=False, citations=[])
 

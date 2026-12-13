@@ -6,12 +6,15 @@ data, so text in an uploaded file can't redirect the model.
 """
 
 import base64
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
 
 import openai
 from pydantic import BaseModel
 
+from app.core import tracing
 from app.core.config import get_settings
 from app.core.usage import record_tokens
 
@@ -85,18 +88,30 @@ async def generate_text(
     input: str | list[Message] | list[dict[str, Any]],
     max_output_tokens: int = 4000,
 ) -> str:
+    options = _model_options()
+    started = datetime.now(UTC)
     try:
         response = await _client().responses.create(
             instructions=f"{instructions}\n\n{NOTES_RULE}",
             input=input,
             max_output_tokens=max_output_tokens,
-            **_model_options(),
+            **options,
         )
     except openai.RateLimitError as exc:
+        tracing.record("text", options["model"], started, error=str(exc), input=input)
         raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
     except openai.APIError as exc:
+        tracing.record("text", options["model"], started, error=str(exc), input=input)
         raise AIUnavailable("The AI service didn't respond. Try again.") from exc
     _count(response)
+    tracing.record(
+        "text",
+        options["model"],
+        started,
+        usage=getattr(response, "usage", None),
+        input=input,
+        output=getattr(response, "output_text", None),
+    )
     text = response.output_text.strip()
     if not text:
         raise AIUnavailable("The AI returned an empty answer. Try again.")
@@ -124,27 +139,86 @@ async def generate_structured[T: BaseModel](
     max_output_tokens: int = 6000,
     fast: bool = False,
 ) -> T:
+    options = _model_options(fast)
+    name = schema.__name__.lstrip("_")
+    started = datetime.now(UTC)
     try:
         response = await _client().responses.parse(
             instructions=f"{instructions}\n\n{NOTES_RULE}",
             input=input,
             text_format=schema,
             max_output_tokens=max_output_tokens,
-            **_model_options(fast),
+            **options,
         )
     except openai.RateLimitError as exc:
+        tracing.record(name, options["model"], started, error=str(exc), input=input)
         raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
     except openai.APIError as exc:
+        tracing.record(name, options["model"], started, error=str(exc), input=input)
         raise AIUnavailable("The AI service didn't respond. Try again.") from exc
     _count(response)
+    tracing.record(
+        name,
+        options["model"],
+        started,
+        usage=getattr(response, "usage", None),
+        input=input,
+        output=getattr(response, "output_text", None),
+    )
     if response.output_parsed is None:
         raise AIUnavailable("The AI returned an answer in the wrong shape. Try again.")
     return response.output_parsed
 
 
+async def stream_structured[T: BaseModel](
+    instructions: str,
+    input: str | list[dict[str, Any]],
+    schema: type[T],
+    max_output_tokens: int = 6000,
+    fast: bool = False,
+) -> AsyncIterator[str | T]:
+    """Like generate_structured, but yields the raw JSON text as it's written, then the result.
+
+    Every item but the last is a piece of JSON text; the last is the parsed answer.
+    """
+    options = _model_options(fast)
+    name = schema.__name__.lstrip("_")
+    started = datetime.now(UTC)
+    try:
+        async with _client().responses.stream(
+            instructions=f"{instructions}\n\n{NOTES_RULE}",
+            input=input,
+            text_format=schema,
+            max_output_tokens=max_output_tokens,
+            **options,
+        ) as stream:
+            async for event in stream:
+                if event.type == "response.output_text.delta":
+                    yield event.delta
+            response = await stream.get_final_response()
+    except openai.APIError as exc:  # RateLimitError is an APIError too
+        tracing.record(name, options["model"], started, error=str(exc), input=input)
+        if isinstance(exc, openai.RateLimitError):
+            raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
+        raise AIUnavailable("The AI service didn't respond. Try again.") from exc
+    _count(response)
+    tracing.record(
+        name,
+        options["model"],
+        started,
+        usage=getattr(response, "usage", None),
+        input=input,
+        output=getattr(response, "output_text", None),
+    )
+    if response.output_parsed is None:
+        raise AIUnavailable("The AI returned an answer in the wrong shape. Try again.")
+    yield response.output_parsed
+
+
 async def embed(texts: list[str]) -> list[list[float]]:
     """One embedding per text, in the same order, for search."""
     vectors: list[list[float]] = []
+    started = datetime.now(UTC)
     try:
         for start in range(0, len(texts), EMBEDDING_BATCH):
             response = await _client().embeddings.create(
@@ -153,10 +227,15 @@ async def embed(texts: list[str]) -> list[list[float]]:
                 dimensions=EMBEDDING_DIMENSIONS,
             )
             _count(response)
+            tracing.record(
+                "embedding", EMBEDDING_MODEL, started, usage=getattr(response, "usage", None)
+            )
+            started = datetime.now(UTC)
             vectors.extend(item.embedding for item in sorted(response.data, key=lambda d: d.index))
-    except openai.RateLimitError as exc:
-        raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
-    except openai.APIError as exc:
+    except openai.APIError as exc:  # RateLimitError is an APIError too
+        tracing.record("embedding", EMBEDDING_MODEL, started, error=str(exc))
+        if isinstance(exc, openai.RateLimitError):
+            raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
         raise AIUnavailable("The AI service didn't respond. Try again.") from exc
     return vectors
 
@@ -191,6 +270,45 @@ async def transcribe(audio: bytes, filename: str, mime_type: str) -> str:
         raise AIUnavailable("Couldn't hear that clearly. Try again.") from exc
     _count(response)
     return (getattr(response, "text", "") or "").strip()
+
+
+async def transcribe_lecture(audio: bytes, mime_type: str) -> str:
+    """Everything said in a whole lecture recording (up to the 25 MB upload limit).
+
+    Uses whisper-1, which has no length cap (the quick model stops at about 25 minutes), with a
+    timeout long enough for an hour of audio. The file is named from its detected type, because
+    the API reads the format from the name.
+    """
+    name = "lecture." + LECTURE_EXTENSIONS.get(mime_type, "mp3")
+    try:
+        response = await (
+            _client()
+            .with_options(timeout=600, max_retries=1)
+            .audio.transcriptions.create(
+                model="whisper-1", file=(name, audio, mime_type), prompt=TRANSCRIBE_HINT
+            )
+        )
+    except openai.RateLimitError as exc:
+        raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
+    except openai.APITimeoutError as exc:
+        raise AIUnavailable(
+            "This recording took too long to transcribe. Try a shorter part."
+        ) from exc
+    except openai.APIError as exc:
+        raise AIUnavailable(
+            "This recording couldn't be transcribed. Check it plays, or convert it to MP3."
+        ) from exc
+    _count(response)
+    return (getattr(response, "text", "") or "").strip()
+
+
+LECTURE_EXTENSIONS = {
+    "audio/mpeg": "mp3",
+    "audio/mp4": "m4a",
+    "audio/wav": "wav",
+    "audio/webm": "webm",
+    "audio/ogg": "ogg",
+}
 
 
 async def speak(text: str) -> bytes:

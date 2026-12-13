@@ -76,6 +76,7 @@ export const AdaptiveExam: React.FC<{
       setResult(check);
       setHistory(prev => [...prev, { topic: check.topic, level: check.level, correct: check.correct }]);
       if (!check.correct) onMissed(check.topic, check.explanation);
+      if (check.fixed) notify(`Weak point fixed: ${check.topic}. Three right in a row.`, 'success');
     } catch (error) {
       setChosen(null);
       notify(error instanceof Error ? error.message : "Couldn't check the answer.", 'error');

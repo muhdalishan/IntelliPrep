@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     # Error tracking (sentry.io). Without a DSN nothing is sent.
     sentry_dsn: str = ""
 
+    # AI call tracing (langfuse.com): model, speed, tokens and errors of every AI call. Off
+    # without both keys. Prompts and answers are only sent with LANGFUSE_LOG_CONTENT=true.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://cloud.langfuse.com"
+    langfuse_log_content: bool = False
+
     # Short topic videos beside weak topics and summaries (YouTube Data API v3).
     youtube_api_key: str = ""
 
@@ -69,7 +76,7 @@ class Settings(BaseSettings):
     # AI provider for generation and embeddings: "openai" or "anthropic"
     llm_provider: str = "openai"
     openai_api_key: str = ""
-    openai_model: str = "gpt-5-mini"
+    openai_model: str = "gpt-5.4-mini"
     # A quicker model for spoken conversation with Nova (empty: use OPENAI_MODEL).
     openai_fast_model: str = "gpt-4.1-mini"
     # Nova's voice: speech to text for what students say, text to speech for its replies.

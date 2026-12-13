@@ -62,6 +62,7 @@ export interface Reminder {
 export type TabType = 
   | 'overview' 
   | 'upload' 
+  | 'mindmap'
   | 'summary' 
   | 'diagrams'
   | 'flashcards' 

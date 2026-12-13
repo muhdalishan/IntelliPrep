@@ -20,7 +20,7 @@ import {
   GuessPaperResult
 } from '../services/aiService';
 import { daysUntil, formatDue, GLOBAL_SUBJECT, loadItems, logStudyDay, saveItems, STORE_EVENT, studyDaysThisWeek, studyStreak } from '../services/studyStore';
-import { isIndexable, listDocuments, readStudyFile, StoredDocument, uploadDocument } from '../services/documentService';
+import { isIndexable, isRecording, listDocuments, readStudyFile, StoredDocument, STUDY_FILE_ACCEPT, uploadDocument } from '../services/documentService';
 import { createQuiz, getQuiz, listQuizzes, SavedQuiz, saveDeck, saveSummary, summariseDocuments } from '../services/studyService';
 import { useWeakTopics } from '../hooks/useWeakTopics';
 import { AccountFlashcards } from '../components/AccountFlashcards';
@@ -30,16 +30,19 @@ import { PastPapers } from '../components/PastPapers';
 import { AskNotes } from '../components/AskNotes';
 import { TopicVideos } from '../components/TopicVideos';
 import { DiagramExplainer } from '../components/DiagramExplainer';
+import { MindMap } from '../components/MindMap';
 import { AdaptiveExam } from '../components/AdaptiveExam';
 import { RemindersPanel } from '../components/RemindersPanel';
 import { confirmAction, notify } from '../components/Feedback';
+import { useShowBoards } from '../services/boardsPreference';
 import {
   ArrowLeft, LayoutDashboard, Upload, FileText, Layers, CheckSquare,
   Columns, ListTodo, Layout, GraduationCap, Bell, ChevronLeft, ChevronRight, RotateCw,
   Play, Send, Image as ImageIcon, Flame, MessageSquare, AlertTriangle,
   CheckCircle2, Plus, Clock, HelpCircle, X, BrainCircuit, Activity, Trash2, Volume2,
   Users, Compass, BookOpen, PenTool, FileUp, Calendar, Hash, Shield, Share2, LogOut, PlusCircle,
-  Eye, History, Paperclip
+  Eye, History, Paperclip,
+  ArrowRight,
 } from 'lucide-react';
 // Recharts removed for native SVG performance and absolute reliability
 
@@ -88,6 +91,8 @@ export const SubjectWorkspace: React.FC = () => {
     // Groups moved out of subjects; an old link to that tab goes to the Groups page.
     if (tab === 'studyroom') { navigate('/groups', { replace: true }); return; }
     if (tab) setActiveTab(tab);
+    const focus = searchParams.get('focus');
+    if (focus) setCustomTopic(focus.slice(0, 500));
   }, [searchParams]);
   const [showAddScheduleModal, setShowAddScheduleModal] = useState(false);
   // Planner: a list on phones by default, a board on wider screens; the choice is remembered.
@@ -124,7 +129,9 @@ export const SubjectWorkspace: React.FC = () => {
 
   // Exam mode countdown stats
   const [examActive, setExamActive] = useState(false);
-  const [examTimeLeft, setExamTimeLeft] = useState(600); // 10 mins
+  const [examTimeLeft, setExamTimeLeft] = useState(600);
+  const [examMinutes, setExamMinutes] = useState(10);
+  const showBoards = useShowBoards();
   const [selectedExamAnswers, setSelectedExamAnswers] = useState<Record<string, number>>({});
   const [examFeedbackText, setExamFeedbackText] = useState('');
 
@@ -201,10 +208,20 @@ export const SubjectWorkspace: React.FC = () => {
   const [previewContent, setPreviewContent] = useState<{title: string, text: string} | null>(null);
   const [documentsVersion, setDocumentsVersion] = useState(0);
 
-  // Reads a .txt/.md/.pdf file into the library. PDFs are read by the backend.
+  // Reads a study file into the library. PDFs, decks and recordings are read by the backend.
   const addStudyFile = async (file: File): Promise<string | null> => {
     setIsUploading(true);
+    if (isRecording(file)) notify(`Transcribing ${file.name}… this can take a minute.`, 'info');
     try {
+      // A recording in an account subject is transcribed once, by the upload itself.
+      if (isAccountSubject && isRecording(file)) {
+        const saved = await uploadDocument(storeId, file);
+        const content = saved.transcript || '';
+        setLoadedFiles(prev => [{ name: file.name, content, date: new Date().toLocaleDateString() }, ...prev.filter(f => f.name !== file.name)]);
+        setDocumentsVersion(v => v + 1);
+        notify(`${file.name} transcribed and added`, 'success');
+        return content;
+      }
       const { content, note } = await readStudyFile(file);
       setLoadedFiles(prev => [{ name: file.name, content, date: new Date().toLocaleDateString() }, ...prev.filter(f => f.name !== file.name)]);
       notify(note || `${file.name} added`, note ? 'info' : 'success');
@@ -277,7 +294,7 @@ export const SubjectWorkspace: React.FC = () => {
                   <Upload className="mr-1.5 h-3.5 w-3.5" />
                   {isUploading ? 'Reading…' : 'Upload'}
                 </span>
-                <input type="file" accept=".pdf,.txt,.md,.csv" className="hidden" onChange={(e) => {
+                <input type="file" accept={STUDY_FILE_ACCEPT} className="hidden" onChange={(e) => {
                   handleUploadFromChat(e);
                   setShowDocSelector(true); // Open the selector so they see it
                 }} />
@@ -336,11 +353,11 @@ export const SubjectWorkspace: React.FC = () => {
   // Seven sections. Sections with several screens show them as sub-tabs.
   const sections: { id: string; label: string; icon: any; tabs: { id: TabType; label: string }[] }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard, tabs: [{ id: 'overview', label: 'Overview' }] },
-    { id: 'notes', label: 'Notes', icon: FileText, tabs: [{ id: 'upload', label: 'Documents' }, { id: 'summary', label: 'Summaries' }, { id: 'diagrams', label: 'Diagrams' }] },
+    { id: 'notes', label: 'Notes', icon: FileText, tabs: [{ id: 'upload', label: 'Documents' }, { id: 'mindmap', label: 'Mind map' }, { id: 'summary', label: 'Summaries' }, { id: 'diagrams', label: 'Diagrams' }] },
     { id: 'flashcards', label: 'Flashcards', icon: Layers, tabs: [{ id: 'flashcards', label: 'Flashcards' }] },
     { id: 'practice', label: 'Practice', icon: CheckSquare, tabs: [{ id: 'quiz', label: 'Quiz' }, { id: 'exam', label: 'Timed exam' }, { id: 'weak-topics', label: 'Weak topics' }] },
     { id: 'predictions', label: 'Exam predictions', icon: BrainCircuit, tabs: [{ id: 'guess-engine', label: 'Predictions' }] },
-    { id: 'plan', label: 'Plan', icon: Columns, tabs: [{ id: 'kanban', label: 'Tasks' }, { id: 'reminders', label: 'Reminders' }, { id: 'moodboard', label: 'Board' }] },
+    { id: 'plan', label: 'Plan', icon: Columns, tabs: [{ id: 'kanban', label: 'Tasks' }, { id: 'reminders', label: 'Reminders' }, ...(showBoards || activeTab === 'moodboard' ? [{ id: 'moodboard' as TabType, label: 'Board' }] : [])] },
   ];
   const activeSection = sections.find(section => section.tabs.some(tab => tab.id === activeTab)) ?? sections[0];
   const openSection = (section: typeof sections[number]) => {
@@ -603,7 +620,8 @@ export const SubjectWorkspace: React.FC = () => {
   };
 
   const addMissedTopic = (topic: string, explanation: string) => {
-    addWeak(topic, 'exam', explanation);
+    if (isAccountSubject) refreshWeak();  // the server already recorded it
+    else addWeak(topic, 'exam', explanation);
   };
 
   // Account subjects: "Start" opens the newest saved quiz.
@@ -637,7 +655,7 @@ export const SubjectWorkspace: React.FC = () => {
       return;
     }
     try {
-      const gQuestions = await generateQuiz(text, focus);
+      const gQuestions = await generateQuiz(text, focus, weakTopics.map(w => w.name));
       if (gQuestions && gQuestions.length > 0) {
         setQuizQuestions(gQuestions);
         setQuizActive(true);
@@ -659,7 +677,7 @@ export const SubjectWorkspace: React.FC = () => {
     if (!hasMaterial()) return;
     const { text, focus } = material();
     setIsGuessing(true);
-    const result = await generateGuessPaper(subject.name, text, focus);
+    const result = await generateGuessPaper(subject.name, text, focus, weakTopics.map(w => w.name));
     setGuessResults(result);
     logStudyDay();
     setGuessPaperHistory(prev => [{
@@ -702,7 +720,7 @@ export const SubjectWorkspace: React.FC = () => {
       return;
     }
     setSelectedExamAnswers({});
-    setExamTimeLeft(600); // 10 minutes session
+    setExamTimeLeft(examMinutes * 60);
     setExamFeedbackText('');
     setExamActive(true);
   };
@@ -1037,23 +1055,23 @@ export const SubjectWorkspace: React.FC = () => {
                 <Upload className="w-16 h-16 text-primary-500 mx-auto mb-4 opacity-75" />
                 <h3 className="text-xl font-bold mb-1">Your notes</h3>
                 <p className="text-xs text-gray-400 max-w-md mx-auto mb-6">
-                  Upload lecture PDFs or text notes. Summaries, flashcards, quizzes and predictions are made from them.
+                  Upload lecture PDFs, slide decks, recordings of a lecture or text notes. Summaries, flashcards, quizzes and predictions are made from them.
                 </p>
 
                 <div className="flex flex-col sm:flex-row justify-center items-center gap-3">
                   <label className="cursor-pointer">
                     <span className="inline-flex items-center justify-center rounded-xl font-bold bg-primary-600 text-white hover:bg-primary-700 px-5 py-2.5 text-xs shadow-lg shadow-primary-500/25">
-                      {isUploading ? 'Reading file…' : 'Upload PDF or text file'}
+                      {isUploading ? 'Reading file…' : 'Upload notes, slides or a recording'}
                     </span>
                     <input
                       type="file"
-                      accept=".pdf,.txt,.md"
+                      accept={STUDY_FILE_ACCEPT}
                       className="hidden"
                       onChange={handleFileUpload}
                     />
                   </label>
 
-                  <span className="text-xs text-gray-400">PDF, TXT or Markdown, up to 25 MB</span>
+                  <span className="text-xs text-gray-400">PDF, PowerPoint (.pptx), audio (MP3, M4A, WAV) or text, up to 25 MB</span>
                 </div>
               </div>
 
@@ -1093,6 +1111,21 @@ export const SubjectWorkspace: React.FC = () => {
 
             </div>
           )}
+
+          {/* Mind map of the subject's chapters, topics and subtopics */}
+          {activeTab === 'mindmap' && (isAccountSubject ? (
+            <MindMap
+              subjectId={storeId}
+              subjectName={subject.name}
+              onPractise={topic => { setCustomTopic(topic.slice(0, 500)); setActiveTab('quiz'); }}
+              onSummary={topic => { setCustomTopic(topic.slice(0, 500)); setActiveTab('summary'); }}
+              onUpload={() => setActiveTab('upload')}
+            />
+          ) : (
+            <div className="rounded-xl border border-dashed border-gray-300 px-6 py-16 text-center text-sm text-gray-500 dark:border-white/10 dark:text-gray-400">
+              Mind maps are made from notes saved to your account. Sign in and add this subject to your account to get one.
+            </div>
+          ))}
 
           {/* Diagrams and equations from photos */}
           {activeTab === 'diagrams' && (
@@ -1626,7 +1659,7 @@ export const SubjectWorkspace: React.FC = () => {
                 <div>
                   <h2 className="text-2xl font-extrabold text-gray-900 dark:text-white">Timed exam</h2>
                   <p className="text-xs text-gray-400 max-w-sm mx-auto mt-1">
-                    Answer every question in 10 minutes, like the real exam. Wrong answers go to your weak topics.
+                    Answer every question before the time runs out, like the real exam. Wrong answers go to your weak topics.
                   </p>
                 </div>
 
@@ -1638,9 +1671,27 @@ export const SubjectWorkspace: React.FC = () => {
                   </div>
                 )}
 
-                <div className="flex justify-center pt-2">
+                <div className="flex flex-col items-center gap-4 pt-2">
+                  <div role="radiogroup" aria-label="Exam length" className="inline-flex rounded-xl border border-gray-200 p-1 dark:border-gray-700">
+                    {[5, 10, 20, 30].map(minutes => (
+                      <button
+                        key={minutes}
+                        role="radio"
+                        aria-checked={examMinutes === minutes}
+                        onClick={() => setExamMinutes(minutes)}
+                        className={cn(
+                          'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+                          examMinutes === minutes
+                            ? 'bg-primary-600 text-white'
+                            : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/[.06]',
+                        )}
+                      >
+                        {minutes} min
+                      </button>
+                    ))}
+                  </div>
                   <Button size="md" icon={Play} onClick={startExamModeSession}>
-                    Start 10-minute exam
+                    Start {examMinutes}-minute exam
                   </Button>
                 </div>
               </Card>
@@ -1794,8 +1845,13 @@ export const SubjectWorkspace: React.FC = () => {
                     <BrainCircuit className="w-5 h-5 text-amber-500" /> Weak topics
                   </h2>
                   <p className="text-xs text-gray-450 mt-1">
-                    Track dynamic syllabus components failed during practice testing or flagged in flashcard sessions.
+                    Topics you got wrong in quizzes and timed exams, or flagged on flashcards. Three right answers in a row clear one.
                   </p>
+                  {isAccountSubject && (
+                    <button onClick={() => navigate(`/progress?subject=${storeId}`)} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:underline">
+                      See your strong and weak chapters <ArrowRight className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
                 <Badge color="bg-amber-50 text-amber-800 font-bold">{weakTopics.length} to review</Badge>
               </div>
@@ -1805,7 +1861,7 @@ export const SubjectWorkspace: React.FC = () => {
                   <CheckCircle2 className="w-14 h-14 text-emerald-500 mx-auto mb-4" />
                   <h3 className="text-base font-bold text-gray-800 dark:text-gray-200">No weak topics. You're on it.</h3>
                   <p className="text-xs text-gray-400 max-w-sm mx-auto mt-1">
-                    No weak items recorded. Run more practice quizzes or flag card modules to track focus areas.
+                    Nothing to review right now. Take a quiz or a timed exam and anything you miss shows up here.
                   </p>
                 </Card>
               ) : (

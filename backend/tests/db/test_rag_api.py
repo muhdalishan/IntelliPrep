@@ -268,3 +268,70 @@ def test_unsupported_files_are_rejected(client, students, ai) -> None:
         headers=alice,
     )
     assert response.status_code == 415
+
+
+def test_a_slide_deck_is_cited_by_slide(client, students, ai) -> None:
+    from tests.test_slides_and_audio import make_pptx
+
+    alice, _, _ = students
+    subject = client.post("/api/workspace/subjects", json={"name": "DSA"}, headers=alice).json()
+    deck = make_pptx([["Week 6"], [AVL]])
+    uploaded = client.post(
+        "/api/documents",
+        data={"subject_id": subject["id"]},
+        files={"file": ("week6.pptx", deck, "application/octet-stream")},
+        headers=alice,
+    )
+    assert uploaded.status_code == 202 and uploaded.json()["format"] == "pptx"
+    [document] = client.get(f"/api/documents?subject_id={subject['id']}", headers=alice).json()
+    assert document["status"] == "completed" and document["page_count"] == 2
+
+    body = ask(client, alice, subject["id"], "How does an AVL tree fix its balance factor?").json()
+    assert body["citations"][0]["filename"] == "week6.pptx"
+    assert body["citations"][0]["page_end"] == 2  # short slides share one passage
+
+
+def test_a_lecture_recording_is_transcribed_then_searchable(
+    client, students, ai, monkeypatch
+) -> None:
+    calls: list[str] = []
+
+    async def fake_transcribe(audio, mime_type):
+        calls.append(mime_type)
+        return AVL
+
+    monkeypatch.setattr(llm, "transcribe_lecture", fake_transcribe)
+    alice, _, _ = students
+    subject = client.post("/api/workspace/subjects", json={"name": "DSA"}, headers=alice).json()
+    uploaded = client.post(
+        "/api/documents",
+        data={"subject_id": subject["id"]},
+        files={"file": ("lecture.mp3", b"ID3\x04" + b"\x00" * 64, "audio/mpeg")},
+        headers=alice,
+    )
+    assert uploaded.status_code == 202 and uploaded.json()["format"] == "audio"
+    assert uploaded.json()["transcript"] == AVL
+    [document] = client.get(f"/api/documents?subject_id={subject['id']}", headers=alice).json()
+    assert document["status"] == "completed" and document["page_count"] == 1
+
+    body = ask(client, alice, subject["id"], "How does an AVL tree fix its balance factor?").json()
+    assert body["citations"][0]["filename"] == "lecture.mp3"
+    assert calls == ["audio/mpeg"]  # transcribed once, not again by the indexing job
+
+
+def test_a_silent_recording_is_refused(client, students, ai, monkeypatch) -> None:
+    async def silence(audio, mime_type):
+        return ""
+
+    monkeypatch.setattr(llm, "transcribe_lecture", silence)
+    alice, _, _ = students
+    subject = client.post("/api/workspace/subjects", json={"name": "DSA"}, headers=alice).json()
+    response = client.post(
+        "/api/documents",
+        data={"subject_id": subject["id"]},
+        files={"file": ("quiet.wav", b"RIFF\x00\x00\x00\x00WAVE" + b"\x00" * 64, "audio/wav")},
+        headers=alice,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "No speech could be heard in this recording."
+    assert client.get(f"/api/documents?subject_id={subject['id']}", headers=alice).json() == []

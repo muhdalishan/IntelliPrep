@@ -111,10 +111,8 @@ class RateLimiter:
 limiter = RateLimiter()
 
 
-async def ai_quota(
-    user: Annotated[CurrentUser, Depends(get_current_user)],
-    store: Annotated[UsageStore, Depends(get_usage_store)],
-) -> AsyncIterator[None]:
+async def _check(user: CurrentUser, store: UsageStore) -> None:
+    """Refuses (429) when the student is over the per-minute limit or today's budget."""
     settings = get_settings()
     wait = limiter.retry_after(user.id, settings.ai_requests_per_minute)
     if wait:
@@ -129,8 +127,25 @@ async def ai_quota(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="You've used today's AI allowance. It resets at midnight (Pakistan time).",
         )
+
+
+async def ai_quota(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    store: Annotated[UsageStore, Depends(get_usage_store)],
+) -> AsyncIterator[None]:
+    await _check(user, store)
     async with metered(store, user.id):
         yield
+
+
+async def ai_quota_streamed(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    store: Annotated[UsageStore, Depends(get_usage_store)],
+) -> UsageStore:
+    """For streamed answers: checks the limits now; the stream meters itself with `metered`,
+    because it keeps running after the endpoint function has returned."""
+    await _check(user, store)
+    return store
 
 
 @asynccontextmanager

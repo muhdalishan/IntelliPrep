@@ -18,12 +18,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import llm
+from app.core import llm, schemas
 from app.core.schemas import MultipleChoice, NotesRequest, is_well_formed
 from app.core.security import CurrentUser, get_current_user
 from app.core.usage import AIQuota
 from app.db.errors import db_errors
 from app.db.session import Sessions, UserDb, service_session, user_session
+from app.modules.mastery.router import Focus, focus_for
+from app.modules.mastery.store import Outcome, record
 from app.modules.rag.grounding import Source, ground
 
 router = APIRouter(prefix="/quiz", tags=["quizzes"])
@@ -32,10 +34,13 @@ INSTRUCTIONS = """You write multiple-choice exam questions from a university stu
 Each question has exactly 4 options with one correct answer. Wrong options must be plausible
 mistakes a student could make, not jokes. Mix recall, understanding and application.
 The explanation says why the correct option is right, citing the idea from the notes.
-Topic is a short name (2-5 words) for the idea being tested. Only use facts in the notes."""
+Topic is a short name (2-5 words) for the idea being tested. Only use facts in the notes.
+Chapter is the chapter of the course the question belongs to: use a name from the given list
+exactly when there is one, otherwise a short chapter name from the notes."""
 
 
-Question = MultipleChoice
+class Question(MultipleChoice):
+    chapter: str = ""
 
 
 class _QuestionSet(BaseModel):
@@ -44,22 +49,58 @@ class _QuestionSet(BaseModel):
 
 class QuizRequest(NotesRequest):
     count: int = Field(default=5, ge=3, le=15)
+    weak_topics: list[str] = Field(default_factory=list, max_length=10)
+    """The student's weak points (browser subjects send their own; account subjects use theirs)."""
+    target_weak: bool = True
+    """Lean on the weak points when no topic was typed."""
 
 
 class QuizResponse(BaseModel):
     questions: list[Question]
     sources: list[Source] = Field(default_factory=list)
     """The student's notes the questions were written from, when only a topic was typed."""
+    focused_on: list[str] = Field(default_factory=list)
+    """The weak points this quiz targets."""
 
 
-async def _generate(body: QuizRequest) -> list[Question]:
+def _focus_rule(body: QuizRequest, focus: Focus) -> tuple[str, list[str]]:
+    """Extra prompt lines that aim the quiz at the student's weak points; and which ones."""
+    lines: list[str] = []
+    targeted: list[str] = []
+    if body.target_weak and not (body.focus or "").strip() and focus.weak:
+        targeted = [t.strip()[:120] for t in focus.weak if t.strip()][:5]
+        weak = "; ".join(targeted)
+        lines.append(
+            "The student keeps getting these topics wrong: "
+            f"{weak}. Make about 3 of every 5 questions test them (vary the angle; skip any the "
+            "notes don't cover), and spread the rest over other parts of the notes."
+        )
+        if focus.untested_chapters:
+            lines.append(
+                "Prefer these chapters for the rest, the student hasn't been tested on them: "
+                + "; ".join(focus.untested_chapters)
+                + "."
+            )
+    if focus.chapters:
+        lines.append("Chapters of this course: " + "; ".join(focus.chapters) + ".")
+    return "\n".join(lines), targeted
+
+
+async def _generate(
+    body: QuizRequest, focus: Focus | None = None
+) -> tuple[list[Question], list[str]]:
+    focus = focus or Focus(weak=body.weak_topics)
     rule, material = llm.study_material(body.text, body.focus)
-    prompt = f"Write exactly {body.count} questions.\n\n{material}"
+    aim, targeted = _focus_rule(body, focus)
+    prompt = (
+        f"Write exactly {body.count} questions.\n" + (f"{aim}\n" if aim else "") + f"\n{material}"
+    )
     result = await llm.generate_structured(INSTRUCTIONS + rule, prompt, _QuestionSet)
-    questions = [q for q in result.questions if is_well_formed(q)][: body.count]
+    usable = [q for q in result.questions if is_well_formed(q)][: body.count]
+    questions = [schemas.mix_options(q) for q in usable]
     if not questions:
         raise llm.AIUnavailable("No questions could be made from this text. Try longer notes.")
-    return questions
+    return questions, targeted
 
 
 @router.post("/generate", dependencies=[AIQuota])
@@ -67,7 +108,8 @@ async def generate_quiz(
     body: QuizRequest, user: Annotated[CurrentUser, Depends(get_current_user)], sessions: Sessions
 ) -> QuizResponse:
     found = await ground(sessions, user, body)
-    return QuizResponse(questions=await _generate(body), sources=found)
+    questions, targeted = await _generate(body)
+    return QuizResponse(questions=questions, sources=found, focused_on=targeted)
 
 
 # Saved quizzes, scored on the server ----------------------------------------------------------
@@ -95,6 +137,8 @@ class Quiz(BaseModel):
     title: str
     created_at: datetime
     questions: list[QuestionOut]
+    focused_on: list[str] = Field(default_factory=list)
+    """The weak points this quiz targets (only when it was just made)."""
 
 
 class QuizSummary(BaseModel):
@@ -133,6 +177,8 @@ class AttemptResult(BaseModel):
     total: int
     results: list[QuestionResult]
     new_weak_topics: list[str]
+    fixed_topics: list[str] = Field(default_factory=list)
+    """Weak points answered right enough times in a row to count as fixed."""
 
 
 WeakOrigin = Literal["quiz", "flashcard", "exam", "manual"]
@@ -191,7 +237,9 @@ async def create_quiz(
     if found and not body.source_document_ids:
         # Made from the subject's notes on the typed topic: remember which documents.
         body.source_document_ids = list(dict.fromkeys(s.document_id for s in found))
-    questions = await _generate(body)
+    async with user_session(sessions, user) as db:
+        focus = await focus_for(db, body.subject_id)
+    questions, targeted = await _generate(body, focus)
     async with user_session(sessions, user) as db:
         with db_errors():
             quiz = (
@@ -217,8 +265,8 @@ async def create_quiz(
         await db.execute(
             text(
                 "insert into quiz_questions (quiz_id, user_id, position, question, options, "
-                "correct_index, explanation, topic) values (:quiz, :uid, :pos, :question, "
-                "cast(:options as jsonb), :correct, :explanation, :topic)"
+                "correct_index, explanation, topic, chapter) values (:quiz, :uid, :pos, "
+                ":question, cast(:options as jsonb), :correct, :explanation, :topic, :chapter)"
             ),
             [
                 {
@@ -230,12 +278,13 @@ async def create_quiz(
                     "correct": q.correct_index,
                     "explanation": q.explanation,
                     "topic": q.topic,
+                    "chapter": q.chapter.strip()[:200] or None,
                 }
                 for position, q in enumerate(questions, start=1)
             ],
         )
     async with user_session(sessions, user) as db:
-        return Quiz(**quiz, questions=await _questions(db, quiz["id"]))
+        return Quiz(**quiz, questions=await _questions(db, quiz["id"]), focused_on=targeted)
 
 
 @router.get("/quizzes")
@@ -305,7 +354,7 @@ async def submit_attempt(
             (
                 await db.execute(
                     text(
-                        "select id, correct_index, explanation, topic from quiz_questions "
+                        "select id, correct_index, explanation, topic, chapter from quiz_questions "
                         "where quiz_id = :id order by position"
                     ),
                     {"id": quiz_id},
@@ -363,18 +412,21 @@ async def submit_attempt(
                 for r in results
             ],
         )
-        new_topics: list[str] = []
-        for topic in dict.fromkeys(r.topic for r in results if not r.is_correct):
-            params = {"uid": user.id, "sid": subject_id, "topic": topic, "origin": "quiz"}
-            row = (await db.execute(_UPSERT_WEAK, {**params, "note": None})).mappings().one()
-            if row["is_new"]:
-                new_topics.append(topic)
+        chapter_of = {q["id"]: q["chapter"] for q in key}
+        recorded = await record(
+            db,
+            user.id,
+            subject_id,
+            [Outcome(r.topic, r.is_correct, chapter_of.get(r.question_id)) for r in results],
+            "quiz",
+        )
     return AttemptResult(
         attempt_id=attempt_id,
         score=score,
         total=len(results),
         results=results,
-        new_weak_topics=new_topics,
+        new_weak_topics=recorded.new_weak,
+        fixed_topics=recorded.fixed,
     )
 
 

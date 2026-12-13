@@ -1,9 +1,10 @@
 """Document ingestion: uploads, parsing, chunking, processing status.
 
 Two ways in:
-- /extract reads a PDF in memory and returns its text, scanned pages included, for subjects
+- /extract reads a PDF, deck or recording in memory and returns its text, for subjects
   that still live in the browser. Nothing is stored.
-- POST /documents saves a document to an account subject and indexes it for search: the record
+- POST /documents saves a document (PDF, text, PowerPoint deck or lecture recording) to an
+  account subject and indexes it for search: the record
   is created as the student (so RLS checks they own the subject) and the original is kept (in
   Storage when it's set up), then the ingestion job reads scanned pages, chunks and embeds it in
   the background and sets its status.
@@ -19,8 +20,9 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from app.core import files, ocr
+from app.core import files, llm, media, ocr
 from app.core.security import CurrentUser, get_current_user
+from app.core.slides import SlidesError, extract_slides, is_pptx
 from app.core.usage import AIQuota
 from app.db.errors import db_errors
 from app.db.session import Sessions, UserDb, user_session
@@ -43,20 +45,22 @@ class ExtractedDocument(BaseModel):
     """Pages that are still empty after scanned pages were read (blank, or unreadable)."""
     chunk_count: int
     text: str
-    """All page text, each page introduced by a "--- Page N ---" line so answers can cite pages."""
+    """All text, each page introduced by a "--- Page N ---" line (Slide N for decks) for citing."""
 
 
 class StoredDocument(BaseModel):
     id: UUID
     subject_id: UUID
     filename: str
-    format: Literal["pdf", "text"]
+    format: Literal["pdf", "text", "pptx", "audio"]
     status: DocumentStatus
     failure_reason: str | None
     page_count: int | None
     empty_pages: list[int]
     chunk_count: int
     created_at: datetime
+    transcript: str | None = None
+    """A recording's text, returned once on upload."""
     owned: bool
 
 
@@ -70,7 +74,7 @@ async def _read_upload(file: UploadFile) -> bytes:
     return data
 
 
-Format = Literal["pdf", "text"]
+Format = Literal["pdf", "text", "pptx", "audio"]
 
 
 async def _pages_of(data: bytes, filename: str) -> tuple[Format, list[str], list[int]]:
@@ -83,11 +87,32 @@ async def _pages_of(data: bytes, filename: str) -> tuple[Format, list[str], list
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
             ) from exc
         return "pdf", extracted.pages, extracted.empty_pages
+    if is_pptx(data):
+        try:
+            slides = await run_in_threadpool(extract_slides, data)
+        except SlidesError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+        return "pptx", slides, [n for n, slide in enumerate(slides, start=1) if not slide]
+    if mime := media.audio_type(data, filename):
+        try:
+            said = await llm.transcribe_lecture(data, mime)
+        except llm.AIUnavailable as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            ) from exc
+        if not said:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="No speech could be heard in this recording.",
+            )
+        return "audio", [said], []
     if filename.lower().endswith(TEXT_SUFFIXES):
         return "text", [data.decode("utf-8", errors="replace")], []
     raise HTTPException(
         status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-        detail="Upload a PDF or a text file (.txt, .md).",
+        detail="Upload a PDF, a PowerPoint deck (.pptx), a lecture recording or a text file.",
     )
 
 
@@ -95,25 +120,29 @@ async def _pages_of(data: bytes, filename: str) -> tuple[Format, list[str], list
 async def extract_document(
     file: UploadFile, _user: Annotated[CurrentUser, Depends(get_current_user)]
 ) -> ExtractedDocument:
+    """A PDF, deck or recording read in memory, for subjects that still live in the browser."""
     data = await _read_upload(file)
-    try:
-        extracted = await run_in_threadpool(extract_pdf, data)
-    except PdfError as exc:
+    filename = file.filename or "document"
+    if not (data.startswith(b"%PDF-") or is_pptx(data) or media.audio_type(data, filename)):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
-        ) from exc
-
-    pages = list(extracted.pages)
-    if extracted.empty_pages:
-        scanned = await ocr.read_scanned_pages(data, extracted.empty_pages)
-        for number, page_text in scanned.items():
-            pages[number - 1] = page_text
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="This file isn't a PDF, a PowerPoint deck or a recording.",
+        )
+    kind, pages, _ = await _pages_of(data, filename)
+    pages = list(pages)
+    if kind == "pdf":
+        empty = [number for number, page in enumerate(pages, start=1) if not page]
+        if empty:
+            scanned = await ocr.read_scanned_pages(data, empty)
+            for number, page_text in scanned.items():
+                pages[number - 1] = page_text
     chunks = await run_in_threadpool(chunk_pages, pages)
+    label = {"pptx": "Slide", "audio": "Recording"}.get(kind, "Page")
     text_ = "\n\n".join(
-        f"--- Page {number} ---\n{page}" for number, page in enumerate(pages, start=1) if page
+        f"--- {label} {number} ---\n{page}" for number, page in enumerate(pages, start=1) if page
     )
     return ExtractedDocument(
-        filename=file.filename or "document.pdf",
+        filename=filename,
         page_count=len(pages),
         empty_pages=[number for number, page in enumerate(pages, start=1) if not page],
         chunk_count=len(chunks),
@@ -164,7 +193,11 @@ async def add_document(
     document_id = uuid4()
     safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)
     path = f"documents/{user.id}/{subject_id}/{document_id}/{safe_name}"
-    content_type = "application/pdf" if kind == "pdf" else "text/plain"
+    content_type = {
+        "pdf": "application/pdf",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "audio": media.audio_type(data, filename) or "audio/mpeg",
+    }.get(kind, "text/plain")
     try:
         stored, storage_path = await files.stash(path, data, content_type)
     except files.StorageError as exc:
@@ -177,9 +210,10 @@ async def add_document(
                     await db.execute(
                         text(
                             "insert into documents (id, subject_id, filename, storage_path, "
-                            "format, status, page_count, empty_pages, processing_started_at, "
-                            "processing_attempts) values (:id, :sid, :filename, :path, :format, "
-                            "'processing', :pages, :empty, now(), 1) "
+                            "format, status, page_count, empty_pages, transcript, "
+                            "processing_started_at, processing_attempts) values (:id, :sid, "
+                            ":filename, :path, :format, 'processing', :pages, :empty, :transcript, "
+                            "now(), 1) "
                             "returning id, subject_id, filename, format, status, failure_reason, "
                             "page_count, empty_pages, chunk_count, created_at"
                         ),
@@ -191,6 +225,7 @@ async def add_document(
                             "format": kind,
                             "pages": len(pages),
                             "empty": empty_pages,
+                            "transcript": pages[0] if kind == "audio" else None,
                         },
                     )
                 )
@@ -212,7 +247,7 @@ async def add_document(
                 },
             )
     background.add_task(process_document, sessions, document_id, user.id)
-    return StoredDocument(**row, owned=True)
+    return StoredDocument(**row, owned=True, transcript=pages[0] if kind == "audio" else None)
 
 
 @router.get("")

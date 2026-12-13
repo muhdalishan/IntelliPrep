@@ -9,18 +9,22 @@ subject's documents (or all their subjects when none is open), and the best pass
 model with their file and page, which come back as sources the app shows under the reply.
 """
 
+import json
 import re
+from collections.abc import AsyncIterator
 from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.core import llm
 from app.core.security import CurrentUser, get_current_user
-from app.core.usage import AIQuota
+from app.core.usage import AIQuota, UsageStore, ai_quota_streamed, metered
 from app.db.session import Sessions
+from app.modules.assistant.streaming import FieldReader
 from app.modules.rag.grounding import Source, find_passages, labelled, sources
 from app.modules.rag.search import Passage
 
@@ -246,12 +250,10 @@ async def find_notes(
     return await find_passages(sessions, user, subject_id, message, NOTE_PASSAGES)
 
 
-@router.post("/command", dependencies=[AIQuota])
-async def command(
-    body: CommandRequest,
-    user: Annotated[CurrentUser, Depends(get_current_user)],
-    sessions: Sessions,
-) -> CommandResponse:
+async def _prompt(
+    body: CommandRequest, user: CurrentUser, sessions: Sessions
+) -> tuple[str, list[Passage]]:
+    """The model input for this message (context, matching notes, the conversation)."""
     subjects = "\n".join(f"- id {s.id}: {s.name}" for s in body.subjects) or "(no subjects yet)"
     current = next((s.name for s in body.subjects if s.id == body.current_subject_id), None)
     context = (
@@ -271,7 +273,16 @@ async def command(
         f"{context}{notes}\n\nRecent conversation:\n{conversation or '(none)'}"
         f"\n\nStudent: {body.message}"
     )
+    return prompt, passages
 
+
+@router.post("/command", dependencies=[AIQuota])
+async def command(
+    body: CommandRequest,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    sessions: Sessions,
+) -> CommandResponse:
+    prompt, passages = await _prompt(body, user, sessions)
     # Spoken conversation needs a quick turn-around; typed questions get the deeper pass.
     decision = await llm.generate_structured(
         _instructions(body.assistant_name, body.voice),
@@ -279,7 +290,46 @@ async def command(
         _Decision,
         fast=body.voice,
     )
+    return _respond(body, decision, passages)
 
+
+@router.post("/command/stream")
+async def command_stream(
+    body: CommandRequest,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    store: Annotated[UsageStore, Depends(ai_quota_streamed)],
+    sessions: Sessions,
+) -> StreamingResponse:
+    """The same answer as /command, with the reply streamed as it's written.
+
+    Newline-delimited JSON: {"type": "delta", "text": "..."} lines while the reply is written,
+    then {"type": "done", "result": <CommandResponse>}, or {"type": "error", "message": "..."}.
+    """
+    prompt, passages = await _prompt(body, user, sessions)
+
+    async def lines() -> AsyncIterator[str]:
+        reader = FieldReader("reply")
+        async with metered(store, user.id):
+            try:
+                async for item in llm.stream_structured(
+                    _instructions(body.assistant_name, body.voice),
+                    prompt,
+                    _Decision,
+                    fast=body.voice,
+                ):
+                    if isinstance(item, _Decision):
+                        result = _respond(body, item, passages).model_dump(mode="json")
+                        yield json.dumps({"type": "done", "result": result}) + "\n"
+                    elif text := reader.feed(item):
+                        yield json.dumps({"type": "delta", "text": text}) + "\n"
+            except llm.AIUnavailable as exc:
+                yield json.dumps({"type": "error", "message": str(exc)}) + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
+def _respond(body: CommandRequest, decision: _Decision, passages: list[Passage]) -> CommandResponse:
+    """Checks the model's actions and suggestions and builds the reply."""
     try:
         now = datetime.fromisoformat(body.now.split(" ")[0])
     except ValueError:
@@ -315,5 +365,5 @@ async def command(
         skipped=skipped,
         follow_ups=[f.strip() for f in decision.follow_ups if f.strip()][:3],
         end_conversation=decision.end_conversation,
-        sources=sources(passages, limit=4),
+        sources=sources(passages, limit=4, answer=reply),
     )

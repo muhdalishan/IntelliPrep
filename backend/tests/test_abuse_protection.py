@@ -23,7 +23,9 @@ class FakeResponses:
 
     async def create(self, **kwargs):
         self.sent.append(kwargs)
-        return SimpleNamespace(output_text="# Summary\n- TCP", usage=SimpleNamespace(total_tokens=self.tokens))
+        return SimpleNamespace(
+            output_text="# Summary\n- TCP", usage=SimpleNamespace(total_tokens=self.tokens)
+        )
 
 
 @pytest.fixture
@@ -47,6 +49,15 @@ def test_tokens_are_counted_toward_the_daily_budget(openai, student, usage_in_me
     sub, headers = student
     assert summarise(headers).status_code == 200
     assert usage_in_memory.usage[(sub, local_today(None))] == [1234, 1]
+
+
+def test_student_can_see_what_is_left_of_today(openai, student, usage_in_memory, monkeypatch):
+    sub, headers = student
+    monkeypatch.setattr(get_settings(), "ai_daily_token_budget", 10_000)
+    assert summarise(headers).status_code == 200
+    usage_in_memory.usage[("someone-else", local_today(None))] = [9_000, 3]
+    allowance = client.get("/api/auth/ai-allowance", headers=headers).json()
+    assert allowance == {"used": 1234, "budget": 10_000, "left": pytest.approx(0.8766)}
 
 
 def test_daily_budget_stops_ai_requests(openai, student, usage_in_memory, monkeypatch) -> None:
@@ -81,7 +92,9 @@ def test_notes_with_instructions_are_treated_as_data(openai, student) -> None:
     assert summarise(headers, INJECTION).status_code == 200
     [call] = openai.sent
     assert call["instructions"].endswith(llm.NOTES_RULE)
-    assert call["input"].strip().startswith("<notes>") and call["input"].strip().endswith("</notes>")
+    assert call["input"].strip().startswith("<notes>") and call["input"].strip().endswith(
+        "</notes>"
+    )
     assert INJECTION in call["input"]
 
 

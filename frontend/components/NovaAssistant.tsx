@@ -8,7 +8,7 @@ import {
 import { cn } from './UIComponents';
 import { speechSupported, useVoice } from '../hooks/useVoice';
 import {
-  AssistantAction, AssistantSuggestion, AssistantTurn, CommandResult, loadSubjects, runActions, sendCommand,
+  AssistantAction, AssistantSuggestion, AssistantTurn, CommandResult, loadSubjects, runActions, sendCommand, streamCommand,
 } from '../services/assistantService';
 import { allReminders, formatDue, markReminderFired } from '../services/studyStore';
 import { fetchInbox, markSeen } from '../services/reminderService';
@@ -28,7 +28,7 @@ const SECTION_NAMES: Record<string, string> = {
 };
 
 type ReceiptKind = 'note' | 'reminder' | 'task' | 'open' | 'exam' | 'warning' | 'source';
-interface Receipt { kind: ReceiptKind; text: string }
+interface Receipt { kind: ReceiptKind; text: string; /** For sources: the sentence the answer came from. */ quote?: string }
 interface Offer extends AssistantSuggestion { id: string; status: 'open' | 'added' | 'dismissed' | 'failed' }
 
 interface Message extends AssistantTurn {
@@ -234,7 +234,21 @@ export const NovaAssistant: React.FC = () => {
     setMessages(m => [...m, { id: newId(), role: 'user', text }]);
 
     const history = messagesRef.current.map(({ role, text }) => ({ role, text }));
-    const result: CommandResult = await sendCommand(text, assistantName, currentSubjectId, history, spoken);
+    // Typed messages show the reply as it's written; spoken ones wait for the whole answer,
+    // which is what gets read aloud.
+    const replyId = newId();
+    let shown = false;
+    const result: CommandResult = spoken
+      ? await sendCommand(text, assistantName, currentSubjectId, history, true)
+      : await streamCommand(text, assistantName, currentSubjectId, history, soFar => {
+          if (!shown) {
+            shown = true;
+            setThinking(false);
+            setMessages(m => [...m, { id: replyId, role: 'assistant' as const, text: soFar }].slice(-40));
+          } else {
+            setMessages(m => m.map(msg => (msg.id === replyId ? { ...msg, text: soFar } : msg)));
+          }
+        });
     let destination: string | null = null;
     try {
       destination = await runActions(result.actions, currentSubjectId);
@@ -247,17 +261,22 @@ export const NovaAssistant: React.FC = () => {
       ...(result.sources ?? []).map(s => ({
         kind: 'source' as const,
         text: `${s.filename}, ${s.page_start === s.page_end ? `p. ${s.page_start}` : `pp. ${s.page_start}-${s.page_end}`}`,
+        quote: s.quote || undefined,
       })),
     ];
     if (result.actions.some(a => a.type === 'set_reminder')) askNotificationPermission();
-    setMessages(m => [...m, {
-      id: newId(),
+    const reply = {
+      id: replyId,
       role: 'assistant' as const,
       text: result.reply,
       receipts,
       offers: (result.suggestions ?? []).map(s => ({ ...s, id: newId(), status: 'open' as const })),
       followUps: result.follow_ups ?? [],
-    }].slice(-40));
+    };
+    // The streamed message (if any) becomes the full answer, with its sources and actions.
+    setMessages(m => (m.some(msg => msg.id === replyId)
+      ? m.map(msg => (msg.id === replyId ? reply : msg))
+      : [...m, reply].slice(-40)));
     setThinking(false);
     if (destination) navigate(destination);
     if (spoken) {
@@ -520,11 +539,19 @@ export const NovaAssistant: React.FC = () => {
                           </div>
                         )}
                         {msg.receipts && msg.receipts.some(r => r.kind === 'source') && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {msg.receipts.filter(r => r.kind === 'source').map((r, i) => (
-                              <span key={i} className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600 dark:bg-white/[.06] dark:text-gray-300">
-                                <FileText className="h-3 w-3" /> {r.text}
-                              </span>
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap gap-1.5">
+                              {msg.receipts.filter(r => r.kind === 'source').map((r, i) => (
+                                <span key={i} className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600 dark:bg-white/[.06] dark:text-gray-300">
+                                  <FileText className="h-3 w-3" /> {r.text}
+                                </span>
+                              ))}
+                            </div>
+                            {msg.receipts.filter(r => r.kind === 'source' && r.quote).slice(0, 2).map((r, i) => (
+                              <figure key={i} className="border-l-2 border-gray-300 pl-2.5 text-[11.5px] leading-snug dark:border-white/15">
+                                <blockquote className="text-gray-600 dark:text-gray-300">“{r.quote}”</blockquote>
+                                <figcaption className="mt-0.5 text-[10.5px] text-gray-400">{r.text}</figcaption>
+                              </figure>
                             ))}
                           </div>
                         )}

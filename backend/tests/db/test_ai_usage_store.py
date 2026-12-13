@@ -23,12 +23,17 @@ def test_usage_adds_up_per_day_and_students_cannot_write_it(pg_uri, db) -> None:
         await store.add(str(uid), day, 1200, 1)
         await store.add(str(uid), day, 800, 1)
         await store.add(str(uid), date(2026, 11, 9), 50, 1)
-        return await store.tokens_on(str(uid), day), await store.tokens_on(str(uid), date(2026, 1, 1))
+        return await store.tokens_on(str(uid), day), await store.tokens_on(
+            str(uid), date(2026, 1, 1)
+        )
 
     assert asyncio.run(run()) == (2000, 0)
     with db.as_user(uid) as conn:
-        assert conn.execute("select tokens, requests from ai_usage where day = %s", (day,)).fetchone() == {
-            "tokens": 2000, "requests": 2,
+        assert conn.execute(
+            "select tokens, requests from ai_usage where day = %s", (day,)
+        ).fetchone() == {
+            "tokens": 2000,
+            "requests": 2,
         }
     with pytest.raises(psycopg.errors.InsufficientPrivilege), db.as_user(uid) as conn:
         conn.execute("update ai_usage set tokens = 0 where user_id = %s", (uid,))

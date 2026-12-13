@@ -8,6 +8,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m
 const SubjectWorkspace = lazy(() => import('./pages/SubjectWorkspace').then(m => ({ default: m.SubjectWorkspace })));
 const Groups = lazy(() => import('./pages/Groups').then(m => ({ default: m.Groups })));
 const Planner = lazy(() => import('./pages/Planner').then(m => ({ default: m.Planner })));
+const Progress = lazy(() => import('./pages/Progress').then(m => ({ default: m.Progress })));
 const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.Settings })));
 const NovaAssistant = lazy(() => import('./components/NovaAssistant').then(m => ({ default: m.NovaAssistant })));
 import { FeedbackHost } from './components/Feedback';
@@ -63,6 +64,7 @@ const App: React.FC = () => {
           <Route path="/groups" element={<ProtectedRoute><Groups /></ProtectedRoute>} />
           <Route path="/groups/:groupId" element={<ProtectedRoute><Groups /></ProtectedRoute>} />
           <Route path="/planner" element={<ProtectedRoute><Planner /></ProtectedRoute>} />
+          <Route path="/progress" element={<ProtectedRoute><Progress /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
           <Route path="/about" element={<About />} />
           <Route path="/privacy" element={<Privacy />} />

@@ -217,9 +217,15 @@ def test_answers_use_the_students_notes_and_return_sources(decide, headers, note
     ).json()
     assert str(notes[0]["subject_id"]) == subject
     assert "(Lecture 4.pdf, p. 12)\nA heap keeps its smallest key on top." in calls[0]["input"]
-    # Two passages from the same page are one source.
+    # Two passages from the same page are one source, with the sentence the reply came from.
     assert body["sources"] == [
-        {"document_id": str(doc), "filename": "Lecture 4.pdf", "page_start": 12, "page_end": 12}
+        {
+            "document_id": str(doc),
+            "filename": "Lecture 4.pdf",
+            "page_start": 12,
+            "page_end": 12,
+            "quote": "A heap keeps its smallest key on top.",
+        }
     ]
 
 

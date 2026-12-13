@@ -10,6 +10,7 @@ just mean the feature works as it did before, from the topic alone.
 """
 
 import logging
+import re
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -33,6 +34,32 @@ class Source(BaseModel):
     filename: str
     page_start: int
     page_end: int
+    # The sentence on those pages closest to the answer, so the student can check it at a glance.
+    quote: str = ""
+
+
+QUOTE_LIMIT = 240
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+_WORD = re.compile(r"[a-z0-9][a-z0-9\-]{3,}")
+
+
+def best_sentence(content: str, answer: str) -> str:
+    """The sentence of `content` sharing the most words with `answer` ("" if none share two).
+
+    Plain word overlap, no AI call: it only has to point at the part of the page the answer
+    came from."""
+    wanted = set(_WORD.findall(answer.lower()))
+    best, best_score = "", 1
+    for sentence in _SENTENCE.split(content):
+        flat = " ".join(sentence.split())
+        if len(flat) < 20:
+            continue
+        score = len(wanted & set(_WORD.findall(flat.lower())))
+        if score > best_score:
+            best, best_score = flat, score
+    if len(best) > QUOTE_LIMIT:
+        best = best[:QUOTE_LIMIT].rsplit(" ", 1)[0] + "…"
+    return best
 
 
 def pages(start: int, end: int) -> str:
@@ -81,18 +108,24 @@ def labelled(passages: list[Passage], *, numbered: bool = False) -> str:
     return "\n\n".join(blocks)
 
 
-def sources(passages: list[Passage], limit: int = 6) -> list[Source]:
-    """The distinct file-and-page ranges the passages came from, best first."""
+def sources(passages: list[Passage], limit: int = 6, answer: str = "") -> list[Source]:
+    """The distinct file-and-page ranges the passages came from, best first.
+
+    With the `answer` written from them, each also carries the sentence closest to it."""
     unique: dict[tuple[UUID, int, int], Source] = {}
     for p in passages:
-        unique.setdefault(
-            (p.document_id, p.page_start, p.page_end),
-            Source(
-                document_id=p.document_id,
-                filename=p.filename,
-                page_start=p.page_start,
-                page_end=p.page_end,
-            ),
+        key = (p.document_id, p.page_start, p.page_end)
+        quote = best_sentence(p.content, answer) if answer else ""
+        if key in unique:
+            if quote and not unique[key].quote:
+                unique[key].quote = quote
+            continue
+        unique[key] = Source(
+            document_id=p.document_id,
+            filename=p.filename,
+            page_start=p.page_start,
+            page_end=p.page_end,
+            quote=quote,
         )
     return list(unique.values())[:limit]
 

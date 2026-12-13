@@ -93,7 +93,9 @@ def test_summary_from_documents_cites_pages_and_is_saved(client, students, ai) -
 
     history = client.get(f"/api/summary/saved?subject_id={subject['id']}", headers=alice).json()
     assert [s["title"] for s in history] == ["My notes", "Summary of memory.txt"]
-    assert client.delete(f"/api/summary/saved/{kept.json()['id']}", headers=alice).status_code == 204
+    assert (
+        client.delete(f"/api/summary/saved/{kept.json()['id']}", headers=alice).status_code == 204
+    )
     assert len(client.get("/api/summary/saved", headers=alice).json()) == 1
 
 
@@ -103,15 +105,20 @@ def test_summaries_respect_who_can_see_what(client, students, ai) -> None:
     request = {"subject_id": subject["id"], "document_ids": [doc["id"]]}
 
     assert client.post("/api/summary/documents", json=request, headers=carol).status_code == 404
-    assert client.post(
-        "/api/summary/saved",
-        json={"subject_id": subject["id"], "title": "x", "content": "y"},
-        headers=carol,
-    ).status_code == 403
+    assert (
+        client.post(
+            "/api/summary/saved",
+            json={"subject_id": subject["id"], "title": "x", "content": "y"},
+            headers=carol,
+        ).status_code
+        == 403
+    )
     assert ai == []  # the outsider never reached the AI
 
     group = client.post("/api/groups", json={"name": "OS"}, headers=alice).json()
     client.post("/api/groups/join", json={"invite_code": group["invite_code"]}, headers=bob)
-    client.post(f"/api/groups/{group['id']}/subjects", json={"subject_id": subject["id"]}, headers=alice)
+    client.post(
+        f"/api/groups/{group['id']}/subjects", json={"subject_id": subject["id"]}, headers=alice
+    )
     assert client.post("/api/summary/documents", json=request, headers=bob).status_code == 201
     assert client.get("/api/summary/saved", headers=alice).json() == []  # Bob's is his own

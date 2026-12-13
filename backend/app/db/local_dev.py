@@ -103,6 +103,12 @@ def start_local_database(data_dir: Path = DATA_DIR, keep_running: bool = True) -
     server = pgserver.get_server(data_dir, cleanup_mode=None if keep_running else "stop")
     base = server.get_uri()
     with psycopg.connect(base, autocommit=True) as conn:
+        # Test data only: without fsync, a restart after an unclean stop (a laptop sleeping, the
+        # dev server reloading) skips re-syncing every file, which on Windows takes over 30 s
+        # and made the backend give up waiting. Applies from the next start; never on Supabase.
+        if conn.execute("show fsync").fetchone()[0] != "off":
+            conn.execute("alter system set fsync = off")
+            conn.execute("select pg_reload_conf()")
         exists = conn.execute(
             "select 1 from pg_database where datname = %s", (DATABASE_NAME,)
         ).fetchone()

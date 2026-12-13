@@ -57,7 +57,10 @@ def test_deck_due_queue_and_sm2_schedule(client, students) -> None:
     )
     assert deck.status_code == 201
     assert {k: deck.json()[k] for k in ("title", "card_count", "due_count", "mastered_count")} == {
-        "title": "Trees", "card_count": 3, "due_count": 3, "mastered_count": 0,
+        "title": "Trees",
+        "card_count": 3,
+        "due_count": 3,
+        "mastered_count": 0,
     }
 
     other = client.post(
@@ -78,7 +81,9 @@ def test_deck_due_queue_and_sm2_schedule(client, students) -> None:
     assert good.status_code == 200
     body = good.json()
     assert (body["repetitions"], body["interval_days"], body["streak_days"]) == (1, 1, 1)
-    again = client.post(f"/api/flashcards/{first}/review", json={"rating": "good"}, headers=alice).json()
+    again = client.post(
+        f"/api/flashcards/{first}/review", json={"rating": "good"}, headers=alice
+    ).json()
     assert (again["repetitions"], again["interval_days"]) == (2, 6)  # SM-2: 1 day, then 6 days
 
     queue = client.get(f"/api/flashcards/due?subject_id={subject['id']}", headers=alice).json()
@@ -89,7 +94,12 @@ def test_deck_due_queue_and_sm2_schedule(client, students) -> None:
         f"/api/flashcards/{queue['cards'][0]['id']}/review", json={"rating": "again"}, headers=alice
     ).json()
     assert (lapse["repetitions"], lapse["interval_days"]) == (0, 1)
-    assert client.post(f"/api/flashcards/{first}/review", json={"rating": "meh"}, headers=alice).status_code == 422
+    assert (
+        client.post(
+            f"/api/flashcards/{first}/review", json={"rating": "meh"}, headers=alice
+        ).status_code
+        == 422
+    )
 
 
 def test_cards_are_personal_even_in_a_shared_subject(client, students) -> None:
@@ -111,7 +121,9 @@ def test_cards_are_personal_even_in_a_shared_subject(client, students) -> None:
 
     group = client.post("/api/groups", json={"name": "OS crew"}, headers=alice).json()
     client.post("/api/groups/join", json={"invite_code": group["invite_code"]}, headers=bob)
-    client.post(f"/api/groups/{group['id']}/subjects", json={"subject_id": subject["id"]}, headers=alice)
+    client.post(
+        f"/api/groups/{group['id']}/subjects", json={"subject_id": subject["id"]}, headers=alice
+    )
 
     mine = client.post(
         "/api/flashcards/decks",
@@ -119,11 +131,18 @@ def test_cards_are_personal_even_in_a_shared_subject(client, students) -> None:
         headers=bob,
     )
     assert mine.status_code == 201
-    assert [d["title"] for d in client.get("/api/flashcards/decks", headers=bob).json()] == ["Bob's"]
+    assert [d["title"] for d in client.get("/api/flashcards/decks", headers=bob).json()] == [
+        "Bob's"
+    ]
     assert client.get("/api/flashcards/due", headers=bob).json()["due_total"] == 1
 
     alices_card = client.get("/api/flashcards/due", headers=alice).json()["cards"][0]["id"]
-    assert client.post(f"/api/flashcards/{alices_card}/review", json={"rating": "easy"}, headers=bob).status_code == 404
+    assert (
+        client.post(
+            f"/api/flashcards/{alices_card}/review", json={"rating": "easy"}, headers=bob
+        ).status_code
+        == 404
+    )
 
 
 def test_deleting_a_deck_removes_its_cards(client, students) -> None:
@@ -135,5 +154,10 @@ def test_deleting_a_deck_removes_its_cards(client, students) -> None:
         headers=alice,
     ).json()
     assert client.delete(f"/api/flashcards/decks/{deck['id']}", headers=alice).status_code == 204
-    assert client.get(f"/api/flashcards/due?subject_id={subject['id']}", headers=alice).json()["due_total"] == 0
+    assert (
+        client.get(f"/api/flashcards/due?subject_id={subject['id']}", headers=alice).json()[
+            "due_total"
+        ]
+        == 0
+    )
     assert client.delete(f"/api/flashcards/decks/{deck['id']}", headers=alice).status_code == 404

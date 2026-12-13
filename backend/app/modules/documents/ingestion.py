@@ -14,8 +14,9 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core import files, llm, ocr
+from app.core import files, llm, media, ocr
 from app.core.pdf import PdfError, extract_pdf
+from app.core.slides import SlidesError, extract_slides
 from app.core.usage import DatabaseUsageStore, metered
 from app.db.session import service_session
 from app.modules.documents.chunking import chunk_pages
@@ -31,8 +32,26 @@ class _Unreadable(Exception):
     """The file has no usable text; the message is safe to show the student."""
 
 
-async def _pages(data: bytes, kind: str) -> tuple[list[str], list[int]]:
-    """Text per page, with scanned pages read by OCR, and the pages that stayed empty."""
+async def _pages(
+    data: bytes, kind: str, filename: str, transcript: str | None = None
+) -> tuple[list[str], list[int]]:
+    """Text per page, with scanned pages read by OCR, and the pages that stayed empty.
+
+    A deck gives one page per slide; a recording is transcribed into a single page.
+    """
+    if kind == "pptx":
+        try:
+            slides = await run_in_threadpool(extract_slides, data)
+        except SlidesError as exc:
+            raise _Unreadable(str(exc)) from exc
+        return slides, [n for n, slide in enumerate(slides, start=1) if not slide]
+    if kind == "audio":
+        said = transcript or await llm.transcribe_lecture(
+            data, media.audio_type(data, filename) or "audio/mpeg"
+        )
+        if not said:
+            raise _Unreadable("No speech could be heard in this recording.")
+        return [said], []
     if kind != "pdf":
         return [data.decode("utf-8", errors="replace")], []
     try:
@@ -55,7 +74,8 @@ async def _process(factory: async_sessionmaker[AsyncSession], document_id: UUID)
                 (
                     await db.execute(
                         text(
-                            "select d.user_id, d.subject_id, d.format, f.data, f.storage_path "
+                            "select d.user_id, d.subject_id, d.format, d.filename, d.transcript, "
+                            "f.data, f.storage_path "
                             "from documents d join document_files f on f.document_id = d.id "
                             "where d.id = :id and d.status = 'processing'"
                         ),
@@ -68,7 +88,7 @@ async def _process(factory: async_sessionmaker[AsyncSession], document_id: UUID)
         if row is None:  # deleted meanwhile, or already finished
             return
         data = await files.load(row["data"], row["storage_path"])
-        pages, empty = await _pages(data, row["format"])
+        pages, empty = await _pages(data, row["format"], row["filename"], row["transcript"])
         if not any(page.strip() for page in pages):
             raise _Unreadable(NO_TEXT)
         chunks = chunk_pages(pages)
@@ -105,9 +125,10 @@ async def _process(factory: async_sessionmaker[AsyncSession], document_id: UUID)
             await db.execute(
                 text(
                     "update documents set status = 'completed', chunk_count = :n, "
-                    "empty_pages = :empty, failure_reason = null where id = :id"
+                    "page_count = :pages, empty_pages = :empty, failure_reason = null "
+                    "where id = :id"
                 ),
-                {"n": len(chunks), "empty": empty, "id": document_id},
+                {"n": len(chunks), "pages": len(pages), "empty": empty, "id": document_id},
             )
     except Exception as exc:
         if not isinstance(exc, _Unreadable | llm.AIUnavailable | files.StorageError):

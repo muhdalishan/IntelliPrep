@@ -10,25 +10,42 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core import llm
-from app.core.schemas import MultipleChoice
 from app.core.security import CurrentUser, get_current_user
 from app.db.session import get_sessionmaker, get_user_db, user_session
 from app.main import app
-from app.modules.quizzes.router import _QuestionSet
+from app.modules.quizzes.router import Question, _QuestionSet
 
 QUESTIONS = [
-    MultipleChoice(question="Which structure is LIFO?", options=["Stack", "Queue", "Heap", "Tree"],
-                   correct_index=0, explanation="A stack removes the newest item first.", topic="Stacks"),
-    MultipleChoice(question="Which is FIFO?", options=["Stack", "Queue", "Trie", "Graph"],
-                   correct_index=1, explanation="A queue serves the oldest item first.", topic="Queues"),
-    MultipleChoice(question="Heap root holds?", options=["Max or min", "Median", "Random", "Leaf"],
-                   correct_index=0, explanation="The root is the extreme value.", topic="Heaps"),
+    Question(
+        question="Which structure is LIFO?",
+        options=["Stack", "Queue", "Heap", "Tree"],
+        correct_index=0,
+        explanation="A stack removes the newest item first.",
+        topic="Stacks",
+        chapter="Linear structures",
+    ),
+    Question(
+        question="Which is FIFO?",
+        options=["Stack", "Queue", "Trie", "Graph"],
+        correct_index=1,
+        explanation="A queue serves the oldest item first.",
+        topic="Queues",
+        chapter="Linear structures",
+    ),
+    Question(
+        question="Heap root holds?",
+        options=["Max or min", "Median", "Random", "Leaf"],
+        correct_index=0,
+        explanation="The root is the extreme value.",
+        topic="Heaps",
+        chapter="Trees",
+    ),
 ]
 
 
 @pytest.fixture
 def client(pg_uri, monkeypatch):
-    async def fake_structured(instructions, input, schema, max_output_tokens=6000):
+    async def fake_structured(instructions, input, schema, max_output_tokens=6000, fast=False):
         return _QuestionSet(questions=QUESTIONS)
 
     monkeypatch.setattr(llm, "generate_structured", fake_structured)
@@ -71,15 +88,20 @@ def test_quiz_is_scored_on_the_server_and_feeds_weak_topics(client, students) ->
     created = new_quiz(client, alice, subject["id"])
     assert created.status_code == 201
     quiz = created.json()
-    assert [set(q) for q in quiz["questions"]] == [{"id", "position", "question", "options", "topic"}] * 3
+    assert [set(q) for q in quiz["questions"]] == [
+        {"id", "position", "question", "options", "topic"}
+    ] * 3
 
     ids = [q["id"] for q in quiz["questions"]]
     first = client.post(
         f"/api/quiz/quizzes/{quiz['id']}/attempts",
-        json={"answers": [
-            {"question_id": ids[0], "chosen_index": 0},  # right
-            {"question_id": ids[1], "chosen_index": 0},  # wrong
-        ], "time_taken_s": 90},  # third question skipped
+        json={
+            "answers": [
+                {"question_id": ids[0], "chosen_index": 0},  # right
+                {"question_id": ids[1], "chosen_index": 0},  # wrong
+            ],
+            "time_taken_s": 90,
+        },  # third question skipped
         headers=alice,
     )
     assert first.status_code == 201
@@ -91,11 +113,13 @@ def test_quiz_is_scored_on_the_server_and_feeds_weak_topics(client, students) ->
 
     retake = client.post(
         f"/api/quiz/quizzes/{quiz['id']}/attempts",
-        json={"answers": [
-            {"question_id": ids[0], "chosen_index": 0},
-            {"question_id": ids[1], "chosen_index": 2},
-            {"question_id": ids[2], "chosen_index": 0},
-        ]},
+        json={
+            "answers": [
+                {"question_id": ids[0], "chosen_index": 0},
+                {"question_id": ids[1], "chosen_index": 2},
+                {"question_id": ids[2], "chosen_index": 0},
+            ]
+        },
         headers=alice,
     ).json()
     assert retake["score"] == 2 and retake["new_weak_topics"] == []  # Queues was already weak
@@ -138,14 +162,19 @@ def test_quizzes_are_private_and_work_in_shared_subjects(client, students) -> No
     quiz = new_quiz(client, alice, subject["id"]).json()
 
     assert client.get(f"/api/quiz/quizzes/{quiz['id']}", headers=carol).status_code == 404
-    assert client.post(
-        f"/api/quiz/quizzes/{quiz['id']}/attempts", json={"answers": []}, headers=carol
-    ).status_code == 404
+    assert (
+        client.post(
+            f"/api/quiz/quizzes/{quiz['id']}/attempts", json={"answers": []}, headers=carol
+        ).status_code
+        == 404
+    )
     assert new_quiz(client, carol, subject["id"]).status_code == 403
 
     group = client.post("/api/groups", json={"name": "DB"}, headers=alice).json()
     client.post("/api/groups/join", json={"invite_code": group["invite_code"]}, headers=bob)
-    client.post(f"/api/groups/{group['id']}/subjects", json={"subject_id": subject["id"]}, headers=alice)
+    client.post(
+        f"/api/groups/{group['id']}/subjects", json={"subject_id": subject["id"]}, headers=alice
+    )
     assert new_quiz(client, bob, subject["id"]).status_code == 201
     assert len(client.get("/api/quiz/quizzes", headers=alice).json()) == 1  # only her own
 
@@ -157,5 +186,8 @@ def test_flagging_and_clearing_weak_topics(client, students) -> None:
     first = client.post("/api/quiz/weak-topics", json=flag, headers=alice)
     assert first.status_code == 201 and first.json()["misses"] == 1
     assert client.post("/api/quiz/weak-topics", json=flag, headers=alice).json()["misses"] == 2
-    assert client.delete(f"/api/quiz/weak-topics/{first.json()['id']}", headers=alice).status_code == 204
+    assert (
+        client.delete(f"/api/quiz/weak-topics/{first.json()['id']}", headers=alice).status_code
+        == 204
+    )
     assert client.get("/api/quiz/weak-topics", headers=alice).json() == []

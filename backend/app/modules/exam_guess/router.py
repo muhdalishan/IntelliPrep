@@ -58,6 +58,8 @@ class GuessRequest(BaseModel):
     subject_name: str = Field(min_length=1, max_length=120)
     text: str = Field(default="", max_length=60_000)
     focus: str | None = Field(default=None, max_length=500)
+    weak_topics: list[str] = Field(default_factory=list, max_length=10)
+    """The student's weak points: the sample questions practise them."""
 
 
 @router.post("/guess", dependencies=[AIQuota])
@@ -66,6 +68,12 @@ async def guess_from_notes(
 ) -> GuessResponse:
     notes = llm.as_notes(body.text) if body.text.strip() else "(no notes provided yet)"
     focus = f"Focus on: {body.focus}\n" if body.focus else ""
+    weak = [t.strip()[:120] for t in body.weak_topics if t.strip()][:5]
+    if weak:
+        focus += (
+            "The student is weak at: " + "; ".join(weak) + ". Make at least one sample question "
+            "practise these (only if the notes cover them), and mention them in the advice.\n"
+        )
     prompt = (
         f"Subject: {body.subject_name}\n{focus}"
         "Give 4-6 predicted topics, 2-3 sample questions and short strategic advice.\n\n"
@@ -240,14 +248,18 @@ async def ranked_predictions(subject_id: UUID, db: UserDb) -> Predictions:
         )
     ).scalar_one()
     rows = (
-        await db.execute(
-            text(
-                "select rank, topic_name, confidence, frequency, years, question_ids "
-                "from exam_predictions where subject_id = :sid order by rank"
-            ),
-            {"sid": subject_id},
+        (
+            await db.execute(
+                text(
+                    "select rank, topic_name, confidence, frequency, years, question_ids "
+                    "from exam_predictions where subject_id = :sid order by rank"
+                ),
+                {"sid": subject_id},
+            )
         )
-    ).mappings().all()
+        .mappings()
+        .all()
+    )
     examples: dict[UUID, ExampleQuestion] = {}
     ids = [qid for row in rows for qid in row["question_ids"]]
     if ids:
@@ -282,3 +294,51 @@ async def ranked_predictions(subject_id: UUID, db: UserDb) -> Predictions:
         papers_needed=max(0, MIN_PAPERS - papers),
         topics=topics,
     )
+
+
+class TopicDetail(BaseModel):
+    topic: RankedTopic
+    questions: list[ExampleQuestion]
+    """Every past question on this topic, newest first."""
+
+
+@router.get("/predictions/{rank}")
+async def prediction_detail(rank: int, subject_id: UUID, db: UserDb) -> TopicDetail:
+    """One predicted topic in full: every past question behind it, to practise or plan from."""
+    row = (
+        (
+            await db.execute(
+                text(
+                    "select rank, topic_name, confidence, frequency, years, question_ids "
+                    "from exam_predictions where subject_id = :sid and rank = :rank"
+                ),
+                {"sid": subject_id, "rank": rank},
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Topic not found.")
+    questions = [
+        ExampleQuestion(text=q["text"], year=q["year"], marks=q["marks"])
+        for q in (
+            await db.execute(
+                text(
+                    "select q.question_text as text, p.year, q.marks "
+                    "from past_paper_questions q join past_papers p on p.id = q.paper_id "
+                    "where q.id = any(:ids) order by p.year desc, q.marks desc nulls last"
+                ),
+                {"ids": list(row["question_ids"])},
+            )
+        ).mappings()
+    ]
+    topic = RankedTopic(
+        rank=row["rank"],
+        topic_name=row["topic_name"],
+        confidence=row["confidence"],
+        frequency=row["frequency"],
+        years=list(row["years"]),
+        example_questions=questions[:3],
+    )
+    return TopicDetail(topic=topic, questions=questions)

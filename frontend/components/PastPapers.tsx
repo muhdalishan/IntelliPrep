@@ -1,14 +1,93 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, FileStack, Loader2, Trash2, TriangleAlert, Upload } from 'lucide-react';
+import { AudioLines, Check, CheckCircle2, ChevronDown, FileStack, ListPlus, Loader2, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { Button, Card, cn } from './UIComponents';
 import { confirmAction, notify } from './Feedback';
 import {
-  deletePastPaper, ExamKind, fetchPredictions, listPastPapers, PastPaper, Predictions, uploadPastPaper,
+  deletePastPaper, ExamKind, fetchPredictions, fetchTopicDetail, listPastPapers, PastPaper, Predictions, RankedTopic, uploadPastPaper,
 } from '../services/studyService';
+import { createTask, listTasks } from '../services/workspaceService';
 
 const POLL_MS = 4000;
 const MAX_BYTES = 25 * 1024 * 1024;
 const EXAM_LABEL: Record<ExamKind, string> = { final: 'Final', mid: 'Midterm', quiz: 'Quiz', other: 'Other' };
+
+const planTitle = (topic: string) => `Revise: ${topic}`;
+
+/** A predicted topic: how likely it is, the past questions behind it, and what to do about it. */
+const TopicCard: React.FC<{ subjectId: string; topic: RankedTopic; planned: boolean; onPlanned: (title: string) => void }> = ({ subjectId, topic, planned, onPlanned }) => {
+  const [open, setOpen] = useState(false);
+  const [questions, setQuestions] = useState<RankedTopic['example_questions'] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const shown = open && questions ? questions : topic.example_questions;
+
+  const toggle = async () => {
+    const next = !open;
+    setOpen(next);
+    if (next && !questions) {
+      try {
+        setQuestions((await fetchTopicDetail(subjectId, topic.rank)).questions);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : "Couldn't load the questions.", 'error');
+        setOpen(false);
+      }
+    }
+  };
+
+  const addToPlan = async () => {
+    setAdding(true);
+    try {
+      await createTask(subjectId, planTitle(topic.topic_name));
+      onPlanned(planTitle(topic.topic_name));
+      notify(`“${topic.topic_name}” added to your plan`, 'success');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Couldn't add it to your plan.", 'error');
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const askNova = () => window.dispatchEvent(new CustomEvent('open-tutor', {
+    detail: { message: `My exam will likely ask about "${topic.topic_name}". Explain it clearly, then give me one past-paper style question to try.` },
+  }));
+
+  return (
+    <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm font-bold text-gray-900 dark:text-white">{topic.rank}. {topic.topic_name}</p>
+        <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">{Math.round(topic.confidence * 100)}%</span>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
+        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.round(topic.confidence * 100)}%` }} />
+      </div>
+      <p className="mt-2 text-[11px] text-gray-500">Asked in {[...topic.years].sort((a, b) => b - a).join(', ')} · {Math.round(topic.frequency * 100)}% of papers</p>
+      {shown.length > 0 && (
+        <ul className="mt-2.5 space-y-1.5 rounded-lg bg-gray-50 p-2.5 dark:bg-gray-900/50">
+          {shown.map((q, i) => (
+            <li key={i} className="text-[12px] leading-relaxed text-gray-700 dark:text-gray-300">
+              <span className="font-semibold text-gray-500">{q.year}{q.marks ? ` · ${q.marks} marks` : ''}:</span> {q.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <button onClick={toggle} className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[12px] font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-white/[.06] dark:hover:text-white" aria-expanded={open}>
+          <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} />
+          {open ? 'Show fewer' : `Show all questions`}
+        </button>
+        {planned ? (
+          <span className="inline-flex h-8 items-center gap-1 px-2.5 text-[12px] font-medium text-emerald-600 dark:text-emerald-400"><Check className="h-3.5 w-3.5" /> In your plan</span>
+        ) : (
+          <button onClick={addToPlan} disabled={adding} className="inline-flex h-8 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-[12px] font-medium text-gray-700 hover:border-gray-300 hover:bg-gray-50 disabled:opacity-60 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[.04]">
+            {adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ListPlus className="h-3.5 w-3.5" />} Add to plan
+          </button>
+        )}
+        <button onClick={askNova} className="inline-flex h-8 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-[12px] font-medium text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[.04]">
+          <AudioLines className="h-3.5 w-3.5 text-primary-500" /> Ask Nova
+        </button>
+      </div>
+    </div>
+  );
+};
 
 /**
  * Past papers: the student uploads earlier papers, the server pulls out their
@@ -21,6 +100,13 @@ export const PastPapers: React.FC<{ subjectId: string; enabled: boolean }> = ({ 
   const [year, setYear] = useState(() => new Date().getFullYear() - 1);
   const [exam, setExam] = useState<ExamKind>('final');
   const [uploading, setUploading] = useState(false);
+  const [planned, setPlanned] = useState<Set<string>>(new Set());
+
+  // Which predicted topics are already in this subject's plan.
+  useEffect(() => {
+    if (!enabled) return;
+    listTasks(subjectId).then(tasks => setPlanned(new Set(tasks.map(t => t.title)))).catch(() => {});
+  }, [enabled, subjectId]);
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
@@ -167,25 +253,8 @@ export const PastPapers: React.FC<{ subjectId: string; enabled: boolean }> = ({ 
         <div className="space-y-3">
           <h4 className="text-xs font-extrabold uppercase tracking-wider text-gray-400">Likely topics · from {predictions?.papers} papers</h4>
           {topics.map(t => (
-            <div key={t.rank} className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-sm font-bold text-gray-900 dark:text-white">{t.rank}. {t.topic_name}</p>
-                <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">{Math.round(t.confidence * 100)}%</span>
-              </div>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-                <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.round(t.confidence * 100)}%` }} />
-              </div>
-              <p className="mt-2 text-[11px] text-gray-500">Asked in {[...t.years].sort((a, b) => b - a).join(', ')} · {Math.round(t.frequency * 100)}% of papers</p>
-              {t.example_questions.length > 0 && (
-                <ul className="mt-2 space-y-1 border-l-2 border-gray-200 pl-3 dark:border-gray-700">
-                  {t.example_questions.map((q, i) => (
-                    <li key={i} className="text-[11px] text-gray-600 dark:text-gray-300">
-                      <span className="font-bold text-gray-400">{q.year}{q.marks ? ` · ${q.marks} marks` : ''}:</span> {q.text}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <TopicCard key={t.rank} subjectId={subjectId} topic={t} planned={planned.has(planTitle(t.topic_name))}
+              onPlanned={title => setPlanned(current => new Set(current).add(title))} />
           ))}
         </div>
       ) : (

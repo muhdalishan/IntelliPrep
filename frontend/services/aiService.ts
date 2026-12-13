@@ -79,13 +79,13 @@ export const generateFlashcards = async (text: string, focus?: string, subjectId
   }
 };
 
-export const generateQuiz = async (text: string, focus?: string): Promise<QuizQuestion[]> => {
+export const generateQuiz = async (text: string, focus?: string, weakTopics: string[] = []): Promise<QuizQuestion[]> => {
   try {
     const { questions } = await apiFetch<{
       questions: { question: string; options: string[]; correct_index: number; explanation: string; topic: string }[];
     }>("/quiz/generate", {
       method: "POST",
-      body: JSON.stringify({ text: notes(text), focus: topic(focus), count: 5 }),
+      body: JSON.stringify({ text: notes(text), focus: topic(focus), count: 5, weak_topics: weakTopics.slice(0, 10).map(t => t.slice(0, 120)) }),
     });
     return questions.map((q, index) => ({
       id: `quiz-${Date.now()}-${index}`,
@@ -117,11 +117,11 @@ export interface GuessPaperResult {
   strategicAdvice: string;
 }
 
-export const generateGuessPaper = async (subjectName: string, materials?: string, focus?: string): Promise<GuessPaperResult> => {
+export const generateGuessPaper = async (subjectName: string, materials?: string, focus?: string, weakTopics: string[] = []): Promise<GuessPaperResult> => {
   try {
     return await apiFetch<GuessPaperResult>("/exam-guess/guess", {
       method: "POST",
-      body: JSON.stringify({ subject_name: subjectName, text: notes(materials ?? ""), focus: topic(focus) }),
+      body: JSON.stringify({ subject_name: subjectName, text: notes(materials ?? ""), focus: topic(focus), weak_topics: weakTopics.slice(0, 10).map(t => t.slice(0, 120)) }),
     });
   } catch (error) {
     console.error("Exam guess failed:", error);

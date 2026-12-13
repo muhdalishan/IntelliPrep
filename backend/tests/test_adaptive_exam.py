@@ -113,11 +113,15 @@ def test_next_question_hides_the_answer_until_checked(ai, headers) -> None:
     assert set(body["question"]) == {"question", "options", "topic"}  # no correct_index
 
     wrong = client.post(
-        "/api/adaptive-exam/answer", json={"token": body["token"], "chosen_index": 2}, headers=headers
+        "/api/adaptive-exam/answer",
+        json={"token": body["token"], "chosen_index": 2},
+        headers=headers,
     ).json()
     assert wrong["correct"] is False and wrong["correct_index"] == 0 and wrong["level"] == "hard"
     right = client.post(
-        "/api/adaptive-exam/answer", json={"token": body["token"], "chosen_index": 0}, headers=headers
+        "/api/adaptive-exam/answer",
+        json={"token": body["token"], "chosen_index": 0},
+        headers=headers,
     ).json()
     assert right["correct"] is True
 
@@ -160,7 +164,29 @@ def test_summary_reports_score_levels_and_topics(headers) -> None:
         {"topic": "Stacks", "level": "medium", "correct": True},
         {"topic": "Queues", "level": "hard", "correct": False},
     ]
-    body = client.post("/api/adaptive-exam/summary", json={"history": history}, headers=headers).json()
+    body = client.post(
+        "/api/adaptive-exam/summary", json={"history": history}, headers=headers
+    ).json()
     assert body["score"] == 2 and body["total"] == 3
     assert body["final_level"] == "hard" and body["highest_level"] == "hard"
     assert body["topics"][0] == {"topic": "Queues", "correct": 0, "total": 1}
+
+
+def test_options_are_shuffled_so_the_answer_is_not_always_first(monkeypatch) -> None:
+    from app.core import schemas
+
+    monkeypatch.undo()  # the real shuffle, not the fixed order other tests use
+    question = MultipleChoice(
+        question="Which is LIFO?",
+        options=["Stack", "Queue", "Heap", "Tree"],
+        correct_index=0,
+        explanation="Newest first.",
+        topic="Stacks",
+    )
+    positions = set()
+    for _ in range(60):
+        mixed = schemas.mix_options(question)
+        assert mixed.options[mixed.correct_index] == "Stack"
+        assert sorted(mixed.options) == sorted(question.options)
+        positions.add(mixed.correct_index)
+    assert positions == {0, 1, 2, 3}

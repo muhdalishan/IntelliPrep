@@ -10,6 +10,7 @@ import { changePassword, forgetStudent, realAccounts, signOut } from '../service
 import { apiFetch } from '../services/apiClient';
 import { shrinkPhoto, syncProfile, updateProfile } from '../services/profileService';
 import { confirmAction, notify } from '../components/Feedback';
+import { setShowBoards, useShowBoards } from '../services/boardsPreference';
 
 const Section: React.FC<{ icon: React.ElementType; title: string; description?: string; children: React.ReactNode }> = ({ icon: Icon, title, description, children }) => (
   <section className="border-t border-gray-200 py-8 dark:border-white/[.07]">
@@ -94,6 +95,7 @@ export const Settings: React.FC = () => {
   const [goalDays, setGoalDays] = useState(() => Number(localStorage.getItem('goal_days') || 5));
   const { theme, setTheme: applyTheme } = useTheme();
   const dark = theme === 'dark';
+  const showBoards = useShowBoards();
   const [novaName, setNovaName] = useState(() => localStorage.getItem('nova_name') || 'Nova');
   const [wake, setWake] = useState(() => localStorage.getItem('nova_wake') === 'true');
   const [voiceReplies, setVoiceReplies] = useState(() => localStorage.getItem('nova_muted') !== 'true');
@@ -365,6 +367,9 @@ export const Settings: React.FC = () => {
                 </button>
               ))}
             </div>
+          </Row>
+          <Row label="Boards in subjects" hint="Sticky notes and drawing canvases, under Plan. Off by default unless you're in a study group.">
+            <Toggle checked={showBoards} onChange={setShowBoards} label="Show Boards in subjects" />
           </Row>
         </Section>
         </div>

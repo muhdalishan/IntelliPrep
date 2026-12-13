@@ -17,7 +17,9 @@ class FakeResponses:
 
     async def create(self, **kwargs):
         self.sent.append(kwargs)
-        return SimpleNamespace(output_text="# Summary\n- Hashing", usage=SimpleNamespace(total_tokens=10))
+        return SimpleNamespace(
+            output_text="# Summary\n- Hashing", usage=SimpleNamespace(total_tokens=10)
+        )
 
 
 @pytest.fixture

@@ -59,7 +59,9 @@ def test_explains_an_image_and_sends_it_to_the_model(vision, headers) -> None:
         headers=headers,
     )
     assert response.status_code == 200
-    assert response.json()["equations"] == [{"latex": "V = IR", "meaning": "voltage = current × resistance"}]
+    assert response.json()["equations"] == [
+        {"latex": "V = IR", "meaning": "voltage = current × resistance"}
+    ]
 
     [turn] = calls[0]
     text_part, image_part = turn["content"]
@@ -81,14 +83,14 @@ def test_unreadable_photo_gets_a_clear_message(vision, headers) -> None:
     _, result = vision
     result["value"] = EXPLANATION.model_copy(update={"readable": False})
     response = client.post(
-        "/api/multimodal/explain", files={"image": ("blur.jpg", JPEG, "image/jpeg")}, headers=headers
+        "/api/multimodal/explain",
+        files={"image": ("blur.jpg", JPEG, "image/jpeg")},
+        headers=headers,
     )
     assert response.status_code == 422
     assert "couldn't be read" in response.json()["detail"]
 
 
 def test_requires_login() -> None:
-    response = client.post(
-        "/api/multimodal/explain", files={"image": ("a.png", PNG, "image/png")}
-    )
+    response = client.post("/api/multimodal/explain", files={"image": ("a.png", PNG, "image/png")})
     assert response.status_code == 401

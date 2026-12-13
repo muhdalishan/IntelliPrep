@@ -75,6 +75,8 @@ export interface SavedQuiz {
   title: string;
   created_at: string;
   questions: SavedQuestion[];
+  /** The weak points this quiz targets (when it was just made). */
+  focused_on?: string[];
 }
 
 export interface QuizSummary {
@@ -101,6 +103,8 @@ export interface AttemptResult {
   total: number;
   results: QuestionResult[];
   new_weak_topics: string[];
+  /** Weak points answered right three times in a row. */
+  fixed_topics?: string[];
 }
 
 export const createQuiz = (subjectId: string, text: string, focus: string | undefined, title: string, sourceDocumentIds: string[] = []) =>
@@ -208,6 +212,15 @@ export const listPastPapers = (subjectId: string) => apiFetch<PastPaper[]>(`/exa
 export const deletePastPaper = (paperId: string) => apiFetch<void>(`/exam-guess/papers/${paperId}`, json("DELETE"));
 
 export const fetchPredictions = (subjectId: string) => apiFetch<Predictions>(`/exam-guess/predictions?${q({ subject_id: subjectId })}`);
+
+/** One predicted topic in full: every past question behind it, newest first. */
+export interface TopicDetail {
+  topic: RankedTopic;
+  questions: RankedTopic["example_questions"];
+}
+
+export const fetchTopicDetail = (subjectId: string, rank: number) =>
+  apiFetch<TopicDetail>(`/exam-guess/predictions/${rank}?${q({ subject_id: subjectId })}`);
 
 /** "3 Nov, 14:05": when something was saved. */
 export const savedAt = (iso: string) =>

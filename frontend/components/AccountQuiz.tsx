@@ -55,6 +55,11 @@ export const SavedQuizRunner: React.FC<{
             <span className="text-4xl font-black text-primary-600">{result.score} / {result.total}</span>
             <span className="block text-xs font-bold text-gray-500 mt-1">{Math.round((result.score / result.total) * 100)}%</span>
           </div>
+          {(result.fixed_topics?.length ?? 0) > 0 && (
+            <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              Weak point{result.fixed_topics!.length === 1 ? '' : 's'} fixed: <strong>{result.fixed_topics!.join(', ')}</strong>. Three right in a row.
+            </p>
+          )}
           {result.new_weak_topics.length > 0 && (
             <p className="text-xs text-amber-700 dark:text-amber-400">
               Added to weak topics: <strong>{result.new_weak_topics.join(', ')}</strong>
@@ -99,6 +104,11 @@ export const SavedQuizRunner: React.FC<{
           <span className="font-bold">{quiz.title} · Question {index + 1} of {questions.length}</span>
           <button className="font-bold hover:text-gray-600 dark:hover:text-gray-200" onClick={onExit}>Exit</button>
         </div>
+        {index === 0 && (quiz.focused_on?.length ?? 0) > 0 && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+            This quiz focuses on your weak points: <strong>{quiz.focused_on!.join(', ')}</strong>
+          </p>
+        )}
         <h3 className="text-lg font-black text-gray-900 dark:text-white leading-snug">{question.question}</h3>
         <div className="space-y-2.5 pt-2" role="radiogroup" aria-label="Options">
           {question.options.map((opt, idx) => (

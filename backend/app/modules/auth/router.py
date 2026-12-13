@@ -14,6 +14,8 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.core.security import DEV_USERS, CurrentUser, get_current_user
+from app.core.streaks import local_today
+from app.core.usage import UsageStore, get_usage_store
 from app.db.session import Sessions, UserDb, service_session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -45,6 +47,23 @@ async def read_me(
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
     return Profile.model_validate(dict(row))
+
+
+class Allowance(BaseModel):
+    used: int
+    budget: int
+    left: float = Field(description="Share of today's AI allowance still left, 0 to 1")
+
+
+@router.get("/ai-allowance")
+async def read_ai_allowance(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    store: Annotated[UsageStore, Depends(get_usage_store)],
+) -> Allowance:
+    """How much of today's AI allowance the caller has used (resets at midnight, Pakistan)."""
+    budget = get_settings().ai_daily_token_budget
+    used = await store.tokens_on(user.id, local_today(None))
+    return Allowance(used=used, budget=budget, left=max(0.0, 1 - used / budget) if budget else 0)
 
 
 @router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)

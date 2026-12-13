@@ -29,6 +29,8 @@ export interface AnswerCheck {
   explanation: string;
   topic: string;
   level: Level;
+  /** This answer turned a weak point around. */
+  fixed?: boolean;
 }
 
 export interface AdaptiveSummary {

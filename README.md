@@ -1,8 +1,11 @@
 # IntelliPrep AI
 
-Exam preparation from your own notes. Upload lecture PDFs and past papers (scanned ones too), and
-IntelliPrep turns them into summaries, flashcards with spaced repetition, quizzes that track weak
-topics, adaptive mock exams and likely exam topics. Study alone or with classmates in group chats,
+Exam preparation from your own notes. Upload lecture PDFs, slide decks, lecture
+recordings and past papers (scanned ones too), and
+IntelliPrep turns them into mind maps, summaries, flashcards with spaced repetition, quizzes, adaptive mock
+exams and likely exam topics. Every answer is tracked by topic and chapter, so the app learns where
+you're strong and where you're weak: the My progress page shows your readiness and a study pathway,
+and the next quizzes and papers focus on your weak points. Study alone or with classmates in group chats,
 with video meetings and screen sharing, and with Nova, an assistant you can type or talk to that answers from your own notes. Reminders reach
 you in the app, by browser push, email, Telegram, SMS or WhatsApp.
 

@@ -125,7 +125,9 @@ def test_dashboard_numbers_and_who_sees_them(client, student, db) -> None:
     # own flashcards, streak or reminders.
     group = client.post("/api/groups", json={"name": "DS"}, headers=alice).json()
     client.post("/api/groups/join", json={"invite_code": group["invite_code"]}, headers=bob)
-    client.post(f"/api/groups/{group['id']}/subjects", json={"subject_id": soon["id"]}, headers=alice)
+    client.post(
+        f"/api/groups/{group['id']}/subjects", json={"subject_id": soon["id"]}, headers=alice
+    )
     shared = client.get("/api/dashboard", headers=bob).json()
     assert shared["next_exam"]["subject_name"] == "Data Structures"
     assert shared["tasks"]["todo"] == 2

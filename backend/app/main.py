@@ -24,6 +24,7 @@ from app.modules.exam_guess.router import router as exam_guess_router
 from app.modules.flashcards.router import router as flashcards_router
 from app.modules.groups.live import router as group_live_router
 from app.modules.groups.router import router as groups_router
+from app.modules.mastery.router import router as mastery_router
 from app.modules.multimodal.router import router as multimodal_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.notifications.scheduler import run_forever as run_reminder_scheduler
@@ -42,6 +43,7 @@ MODULE_ROUTERS = [
     summaries_router,
     flashcards_router,
     quizzes_router,
+    mastery_router,
     exam_guess_router,
     adaptive_exam_router,
     multimodal_router,

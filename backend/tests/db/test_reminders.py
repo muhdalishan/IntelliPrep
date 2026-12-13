@@ -78,7 +78,9 @@ class FakeN8n:
         self.requests: list[dict] = []
 
     async def __call__(self, url, body, headers):
-        self.requests.append({"url": url, "body": json.loads(body), "headers": headers, "raw": body})
+        self.requests.append(
+            {"url": url, "body": json.loads(body), "headers": headers, "raw": body}
+        )
         return httpx.Response(self.status_code)
 
 
@@ -86,17 +88,27 @@ def test_in_app_reminder_reaches_the_inbox_once(client, student) -> None:
     _, alice = student("Alice")
     later = client.post(
         "/api/notifications/reminders",
-        json={"message": "Revise heaps", "due_at": soon(60), "subject_key": "ds", "subject_name": "DS"},
+        json={
+            "message": "Revise heaps",
+            "due_at": soon(60),
+            "subject_key": "ds",
+            "subject_name": "DS",
+        },
         headers=alice,
     )
     assert later.status_code == 201
     due = client.post(
-        "/api/notifications/reminders", json={"message": "Start now", "due_at": soon(-1)}, headers=alice
+        "/api/notifications/reminders",
+        json={"message": "Start now", "due_at": soon(-1)},
+        headers=alice,
     ).json()
 
     inbox = client.get("/api/notifications/inbox", headers=alice).json()
     assert [r["message"] for r in inbox] == ["Start now"]
-    assert client.post(f"/api/notifications/reminders/{due['id']}/seen", headers=alice).status_code == 204
+    assert (
+        client.post(f"/api/notifications/reminders/{due['id']}/seen", headers=alice).status_code
+        == 204
+    )
     assert client.get("/api/notifications/inbox", headers=alice).json() == []
 
     listed = client.get("/api/notifications/reminders?subject_key=ds", headers=alice).json()
@@ -122,11 +134,14 @@ def test_telegram_link_connect_and_delivery(client, student, n8n, factory, db) -
     prefs = client.get("/api/notifications/preferences", headers=alice).json()
     assert prefs["channels_available"] == ["app", "telegram", "email"]
     assert prefs["telegram_linked"] is False
-    assert client.post(
-        "/api/notifications/reminders",
-        json={"message": "x", "due_at": soon(5), "channel": "telegram"},
-        headers=alice,
-    ).status_code == 422  # not linked yet
+    assert (
+        client.post(
+            "/api/notifications/reminders",
+            json={"message": "x", "due_at": soon(5), "channel": "telegram"},
+            headers=alice,
+        ).status_code
+        == 422
+    )  # not linked yet
 
     link = client.post("/api/notifications/telegram/link", headers=alice).json()
     assert link["url"].startswith("https://t.me/IntelliPrepBot?start=")
@@ -143,7 +158,12 @@ def test_telegram_link_connect_and_delivery(client, student, n8n, factory, db) -
 
     reminder = client.post(
         "/api/notifications/reminders",
-        json={"message": "Mock test at 8", "due_at": soon(-1), "channel": "telegram", "subject_name": "DS"},
+        json={
+            "message": "Mock test at 8",
+            "due_at": soon(-1),
+            "channel": "telegram",
+            "subject_name": "DS",
+        },
         headers=alice,
     ).json()
     fake = FakeN8n()
@@ -214,7 +234,10 @@ def test_students_cannot_change_delivery_or_see_others(client, student, db) -> N
     ).json()
 
     assert client.get("/api/notifications/reminders", headers=bob).json() == []
-    assert client.delete(f"/api/notifications/reminders/{reminder['id']}", headers=bob).status_code == 404
+    assert (
+        client.delete(f"/api/notifications/reminders/{reminder['id']}", headers=bob).status_code
+        == 404
+    )
 
     with pytest.raises(psycopg.errors.InsufficientPrivilege), db.as_user(alice_id) as conn:
         conn.execute("update reminders set status = 'sent' where id = %s", (reminder["id"],))

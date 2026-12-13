@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { GraduationCap, KanbanSquare, LayoutDashboard, LogOut, Menu, Moon, Plus, Settings, Sun, Users } from 'lucide-react';
+import { GraduationCap, KanbanSquare, LayoutDashboard, LogOut, Menu, Moon, Plus, Settings, Sun, Users, TrendingUp } from 'lucide-react';
 import { cn } from './UIComponents';
 import { DevStudentSwitcher } from './DevStudentSwitcher';
+import { AIAllowance } from './AIAllowance';
 import { signOut } from '../services/authService';
 import { useTheme } from '../services/theme';
 import { syncProfile, useProfileCache } from '../services/profileService';
@@ -16,6 +17,7 @@ export { SUBJECTS_CHANGED };
 const NAV = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/planner', label: 'Planner', icon: KanbanSquare },
+  { to: '/progress', label: 'My progress', icon: TrendingUp },
   { to: '/groups', label: 'Study groups', icon: Users },
 ];
 
@@ -94,6 +96,7 @@ const Sidebar: React.FC<SidebarProps> = ({ context, onNavigate }) => {
       </div>
 
       <div className="mt-3 space-y-2 border-t border-gray-200 pt-3 dark:border-white/[.07]">
+        <AIAllowance />
         <NavLink to="/settings" onClick={onNavigate} className={({ isActive }) => itemClass(isActive)}>
           <Settings className="h-4 w-4 shrink-0 opacity-80" />
           Settings

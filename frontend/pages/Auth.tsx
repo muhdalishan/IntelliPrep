@@ -260,7 +260,7 @@ export const Auth: React.FC = () => {
     {
       step: "02",
       title: "Upload your notes",
-      description: "Lecture PDFs or text notes. Everything the AI does comes from them.",
+      description: "Lecture PDFs, slide decks, recordings or text notes. Everything the AI does comes from them.",
       icon: <FileText className="w-6 h-6 text-primary-500" />
     },
     {

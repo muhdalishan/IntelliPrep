@@ -163,7 +163,9 @@ def test_deleted_files_are_queued_for_removal_from_storage(client, student, ai, 
         (document["id"],),
     )
     # Deleting the subject removes the document and its file row through the foreign keys.
-    assert client.delete(f"/api/workspace/subjects/{subject['id']}", headers=alice).status_code == 204
+    assert (
+        client.delete(f"/api/workspace/subjects/{subject['id']}", headers=alice).status_code == 204
+    )
     queued = db.conn.execute("select path from storage_trash").fetchall()
     assert {"path": "documents/x/a.pdf"} in queued
 
@@ -184,28 +186,40 @@ def test_phone_number_is_checked_and_needed_for_sms(client, student, settings) -
     response = client.post("/api/notifications/reminders", json=reminder, headers=alice)
     assert response.status_code == 422 and "phone number" in response.json()["detail"]
 
-    bad = client.patch("/api/notifications/preferences", json={"phone": "0300 1234567"}, headers=alice)
+    bad = client.patch(
+        "/api/notifications/preferences", json={"phone": "0300 1234567"}, headers=alice
+    )
     assert bad.status_code == 422
     good = client.patch(
         "/api/notifications/preferences", json={"phone": "+92 300-1234567"}, headers=alice
     )
     assert good.json()["phone"] == "+923001234567"
-    assert client.post("/api/notifications/reminders", json=reminder, headers=alice).status_code == 201
+    assert (
+        client.post("/api/notifications/reminders", json=reminder, headers=alice).status_code == 201
+    )
 
 
 def test_push_subscriptions_belong_to_one_student_per_browser(client, student, settings) -> None:
     settings(vapid_public_key="pub", vapid_private_key="priv", vapid_subject="mailto:a@b.c")
     _, alice = student("Alice")
     _, bob = student("Bob")
-    browser = {"endpoint": "https://push.example/abc", "keys": {"p256dh": "k" * 20, "auth": "a" * 8}}
-    assert client.post("/api/notifications/push/subscribe", json=browser, headers=alice).status_code == 204
+    browser = {
+        "endpoint": "https://push.example/abc",
+        "keys": {"p256dh": "k" * 20, "auth": "a" * 8},
+    }
+    assert (
+        client.post("/api/notifications/push/subscribe", json=browser, headers=alice).status_code
+        == 204
+    )
     prefs = client.get("/api/notifications/preferences", headers=alice).json()
     assert prefs["push_devices"] == 1 and prefs["push_public_key"] == "pub"
 
     # Bob signs in on the same computer: the browser now notifies Bob, not Alice.
     client.post("/api/notifications/push/subscribe", json=browser, headers=bob)
     assert client.get("/api/notifications/preferences", headers=alice).json()["push_devices"] == 0
-    client.post("/api/notifications/push/unsubscribe", json={"endpoint": browser["endpoint"]}, headers=bob)
+    client.post(
+        "/api/notifications/push/unsubscribe", json={"endpoint": browser["endpoint"]}, headers=bob
+    )
     assert client.get("/api/notifications/preferences", headers=bob).json()["push_devices"] == 0
 
 
@@ -229,16 +243,22 @@ def test_account_deletion_uses_the_admin_api(client, student, settings, monkeypa
 
     real_client = httpx.AsyncClient
     monkeypatch.setattr(
-        auth_router.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler))
+        auth_router.httpx,
+        "AsyncClient",
+        lambda **kw: real_client(transport=httpx.MockTransport(handler)),
     )
     assert client.delete("/api/auth/account", headers=alice).status_code == 204
     assert called == [f"DELETE /auth/v1/admin/users/{uid}"]
 
 
-def test_weekly_email_goes_out_once_on_sunday_evening(client, student, settings, factory, db) -> None:
+def test_weekly_email_goes_out_once_on_sunday_evening(
+    client, student, settings, factory, db
+) -> None:
     settings(n8n_webhook_url="https://n8n.example/hook", n8n_webhook_secret="s")  # noqa: S106
     _, alice = student("Alice")
-    prefs = client.patch("/api/notifications/preferences", json={"weekly_email": True}, headers=alice)
+    prefs = client.patch(
+        "/api/notifications/preferences", json={"weekly_email": True}, headers=alice
+    )
     assert prefs.json()["weekly_email"] is True
     sent: list[bytes] = []
 
@@ -268,7 +288,9 @@ def test_photo_and_study_goal_are_kept_on_the_account(client, student) -> None:
     # Only small images, only real goals.
     bad = client.patch("/api/auth/me", json={"avatar_url": "javascript:alert(1)"}, headers=alice)
     assert bad.status_code == 422
-    assert client.patch("/api/auth/me", json={"study_goal_days": 9}, headers=alice).status_code == 422
+    assert (
+        client.patch("/api/auth/me", json={"study_goal_days": 9}, headers=alice).status_code == 422
+    )
 
     removed = client.patch("/api/auth/me", json={"remove_avatar": True}, headers=alice).json()
     assert removed["avatar_url"] is None and removed["study_goal_days"] == 6

@@ -9,15 +9,17 @@ can't be read before the student answers: POST /answer checks the choice and rev
 import hashlib
 import random
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 
-from app.core import llm, tokens
+from app.core import llm, schemas, tokens
 from app.core.schemas import MultipleChoice, NotesRequest, is_well_formed
 from app.core.security import CurrentUser, get_current_user
 from app.core.usage import AIQuota
-from app.db.session import Sessions
+from app.db.session import Sessions, service_session, user_session
 from app.modules.adaptive_exam.engine import (
     Answered,
     Level,
@@ -27,6 +29,7 @@ from app.modules.adaptive_exam.engine import (
     focus_topic,
     highest_level,
 )
+from app.modules.mastery.store import Outcome, record
 from app.modules.rag.grounding import ground
 
 router = APIRouter(prefix="/adaptive-exam", tags=["adaptive-exam"])
@@ -92,6 +95,8 @@ class AnswerResponse(BaseModel):
     explanation: str
     topic: str
     level: Level
+    fixed: bool = False
+    """This answer turned a weak point around."""
 
 
 class SummaryRequest(BaseModel):
@@ -151,10 +156,18 @@ async def next_question(
     ]
     if not usable:
         raise llm.AIUnavailable("Couldn't write a new question from these notes. Try again.")
-    question = usable[0]
+    question = schemas.mix_options(usable[0])
 
     token = tokens.seal(
-        {"c": question.correct_index, "e": question.explanation, "t": question.topic, "l": level}
+        {
+            "c": question.correct_index,
+            "e": question.explanation,
+            "t": question.topic,
+            "l": level,
+            # The account subject the answer counts toward, and who may record it.
+            "s": str(body.subject_id) if body.subject_id else None,
+            "u": user.id,
+        }
     )
     return NextResponse(
         level=level,
@@ -168,7 +181,7 @@ async def next_question(
 
 @router.post("/answer")
 async def check_answer(
-    body: AnswerRequest, _user: Annotated[CurrentUser, Depends(get_current_user)]
+    body: AnswerRequest, user: Annotated[CurrentUser, Depends(get_current_user)], sessions: Sessions
 ) -> AnswerResponse:
     try:
         payload = tokens.unseal(body.token, ANSWER_TTL_SECONDS)
@@ -177,12 +190,27 @@ async def check_answer(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This question has expired. Get a new question to continue.",
         ) from exc
+    correct = body.chosen_index == payload["c"]
+    fixed = False
+    if payload.get("s") and payload.get("u") == user.id:
+        subject_id = UUID(payload["s"])
+        async with user_session(sessions, user) as db:
+            allowed = (
+                await db.execute(text("select 1 from subjects where id = :id"), {"id": subject_id})
+            ).first()
+        if allowed:
+            async with service_session(sessions) as db:
+                recorded = await record(
+                    db, user.id, subject_id, [Outcome(payload["t"], correct)], "exam"
+                )
+            fixed = bool(recorded.fixed)
     return AnswerResponse(
-        correct=body.chosen_index == payload["c"],
+        correct=correct,
         correct_index=payload["c"],
         explanation=payload["e"],
         topic=payload["t"],
         level=payload["l"],
+        fixed=fixed,
     )
 
 

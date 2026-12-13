@@ -1,0 +1,8 @@
+{
+  "subject_id": "paste the subject's id here (from the address bar on the subject page)",
+  "questions": [
+    {"question": "How does an AVL tree fix a left-right imbalance?", "file": "week6-balanced-trees.pdf", "pages": [12, 13]},
+    {"question": "Why does Dijkstra's algorithm fail with negative edges?", "file": "week9-shortest-paths.pdf", "pages": [7]},
+    {"question": "What is the difference between chaining and open addressing?", "file": "week7-hashing.pptx", "pages": [4, 5]}
+  ]
+}

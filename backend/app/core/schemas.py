@@ -1,3 +1,4 @@
+import random
 from typing import Self
 from uuid import UUID
 
@@ -35,6 +36,25 @@ class MultipleChoice(BaseModel):
     correct_index: int
     explanation: str
     topic: str
+
+
+_RANDOM = random.SystemRandom()
+
+
+def mix_options[Q: MultipleChoice](q: Q) -> Q:
+    """The same question with its options in random order.
+
+    The AI tends to put the right answer first, which would let a student score by always
+    picking A (and make weak-point tracking meaningless), so every question is shuffled.
+    """
+    order = list(range(len(q.options)))
+    _RANDOM.shuffle(order)
+    return q.model_copy(
+        update={
+            "options": [q.options[i] for i in order],
+            "correct_index": order.index(q.correct_index),
+        }
+    )
 
 
 def is_well_formed(q: MultipleChoice) -> bool:

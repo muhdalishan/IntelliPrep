@@ -39,3 +39,7 @@ private-docs/
 .claude/
 .impeccable/
 backend/.localdb/
+
+# Playwright end-to-end test output
+test-results/
+playwright-report/

@@ -36,6 +36,10 @@ services:
         sync: false
       - key: SENTRY_DSN
         sync: false
+      - key: LANGFUSE_PUBLIC_KEY
+        sync: false
+      - key: LANGFUSE_SECRET_KEY
+        sync: false
       - key: YOUTUBE_API_KEY
         sync: false
       - key: PUBLIC_API_URL

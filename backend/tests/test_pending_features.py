@@ -21,7 +21,9 @@ def scanned_pdf(pages: int = 2) -> bytes:
     images = []
     for number in range(pages):
         image = Image.new("RGB", (900, 1200), "white")
-        ImageDraw.Draw(image).text((80, 80), f"Page {number + 1}: Dijkstra's algorithm", fill="black")
+        ImageDraw.Draw(image).text(
+            (80, 80), f"Page {number + 1}: Dijkstra's algorithm", fill="black"
+        )
         images.append(image)
     out = BytesIO()
     images[0].save(out, format="PDF", save_all=True, append_images=images[1:])
@@ -144,7 +146,13 @@ def test_storage_creates_its_bucket_on_first_upload(monkeypatch, settings) -> No
 
 
 def reminder(channel: str, **extra) -> dict:
-    return {"id": "r1", "channel": channel, "message": "Revise heaps", "subject_name": "DSA", **extra}
+    return {
+        "id": "r1",
+        "channel": channel,
+        "message": "Revise heaps",
+        "subject_name": "DSA",
+        **extra,
+    }
 
 
 @pytest.fixture
@@ -171,7 +179,11 @@ def test_sms_and_whatsapp_go_to_the_students_phone(twilio) -> None:
     assert asyncio.run(deliver(reminder("whatsapp", phone="+923001234567"))).ok
     assert twilio == [
         ("+923001234567", "+15550001111", "IntelliPrep reminder: DSA: Revise heaps"),
-        ("whatsapp:+923001234567", "whatsapp:+14155238886", "IntelliPrep reminder: DSA: Revise heaps"),
+        (
+            "whatsapp:+923001234567",
+            "whatsapp:+14155238886",
+            "IntelliPrep reminder: DSA: Revise heaps",
+        ),
     ]
 
 
@@ -183,9 +195,7 @@ def test_sms_needs_a_phone_number(twilio) -> None:
 
 
 def test_channels_are_only_offered_when_configured(settings) -> None:
-    settings(
-        twilio_account_sid="", twilio_auth_token="", vapid_public_key="", vapid_private_key=""
-    )
+    settings(twilio_account_sid="", twilio_auth_token="", vapid_public_key="", vapid_private_key="")
     offered = channels.available_channels()
     assert "sms" not in offered and "whatsapp" not in offered and "push" not in offered
 
@@ -247,5 +257,7 @@ def test_weekly_summary_reads_like_a_note() -> None:
     assert "- 3 quizzes taken, averaging 78%" in text
     assert "uploaded" not in text
     assert "2 reminders" in text
-    quiet = weekly.summary("", {"cards": 0, "quizzes": 0, "quiz_average": None, "uploads": 0, "upcoming": 0})
+    quiet = weekly.summary(
+        "", {"cards": 0, "quizzes": 0, "quiz_average": None, "uploads": 0, "upcoming": 0}
+    )
     assert "No study logged this week" in quiet

@@ -36,7 +36,7 @@ def test_extracts_text_with_page_markers(headers) -> None:
 def test_rejects_non_pdf_with_readable_message(headers) -> None:
     response = upload(b"just some text", headers, name="notes.pdf")
     assert response.status_code == 422
-    assert response.json()["detail"] == "This file isn't a PDF."
+    assert response.json()["detail"] == "This file isn't a PDF, a PowerPoint deck or a recording."
 
 
 def test_rejects_oversized_upload(headers, monkeypatch) -> None:

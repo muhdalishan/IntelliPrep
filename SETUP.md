@@ -27,12 +27,13 @@ key is in place, and until then the app says it isn't set up yet instead of brea
 - [ ] 6. Calendar: nothing to sign up for
 - [ ] 7. Bot check on sign-up: **Cloudflare Turnstile**
 - [ ] 8. Usage insights: **PostHog**
+- [ ] 9. AI call tracing: **Langfuse**
 
 ---
 
 ## 0. Update the database
 
-New features add tables and columns. Run every migration you haven't run yet (there are 22):
+New features add tables and columns. Run every migration you haven't run yet (there are 25):
 
 ```powershell
 cd backend
@@ -202,3 +203,41 @@ session recordings, and browsers with "Do Not Track" are skipped.
 
 `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` are no longer used (Daily replaced them). You
 can delete them from Render.
+
+---
+
+## Demo account
+
+To show the app with data already in it (subjects, a class timetable, flashcards due today,
+a finished quiz with weak topics, past papers with ranked topics, a summary and reminders):
+
+1. Sign up in the app with the account you'll use for the demo.
+2. From `backend`, with `DATABASE_URL` pointing at the live database:
+
+   ```
+   uv run python -m app.scripts.seed_demo --email <demo account email>
+   ```
+
+   On your own machine with `DATABASE_URL=local`, use `--dev ali` instead.
+
+It replaces that account's subjects and reminders each time it runs, so use it only on the demo
+account. It makes no AI calls. Upload a lecture PDF or slide deck afterwards if you want
+**Ask your notes** to have something to search.
+
+---
+
+## 9. AI call tracing: Langfuse
+
+**What you get:** a list of every AI call the app makes (quizzes, summaries, Nova, search), with
+the model, how long it took, the tokens it used and any error. Useful for cost and speed numbers in
+the report. By default no notes, questions or answers are sent, only those numbers.
+**Cost:** free Hobby plan (50,000 events a month).
+
+1. Sign up at <https://cloud.langfuse.com> and create a project called `intelliprep`.
+2. **Settings → API keys → Create** and copy both keys.
+   Add them as **backend keys**: `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`.
+   (For the US region also set `LANGFUSE_HOST=https://us.cloud.langfuse.com`.)
+
+**Check it:** make a quiz in the app, then open Langfuse → **Tracing**: a `QuestionSet` trace
+shows up within a few seconds.
+

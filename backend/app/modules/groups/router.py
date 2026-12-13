@@ -25,6 +25,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, Field
+from sqlalchemy import event as sa_event
 from sqlalchemy import text
 
 from app.core import files as file_store
@@ -373,6 +374,7 @@ def _transcribable(content_type: str) -> bool:
     return content_type.startswith("audio/") and bool(get_settings().openai_api_key)
 
 
+# Detached background work (transcripts, live alerts), kept here so it isn't garbage-collected.
 _transcribing: set[asyncio.Task[None]] = set()
 
 
@@ -429,9 +431,16 @@ async def _transcribe_voice_note(
     )
 
 
-def _announce(background: BackgroundTasks, group_id: UUID, event: dict[str, Any]) -> None:
-    """Tells everyone with the group open, once the change is saved."""
-    background.add_task(hub.publish, group_id, event)
+def _announce(db: UserDb, group_id: UUID, event: dict[str, Any]) -> None:
+    """Tells everyone with the group open, right after the change is saved (never before it, and
+    never if saving fails), so the others' apps can already load what changed."""
+
+    def publish(_session: object) -> None:
+        task = asyncio.get_running_loop().create_task(hub.publish(group_id, event))
+        _transcribing.add(task)
+        task.add_done_callback(_transcribing.discard)
+
+    sa_event.listen(db.sync_session, "after_commit", publish, once=True)
 
 
 @router.post("/{group_id}/messages", status_code=status.HTTP_201_CREATED)
@@ -461,7 +470,7 @@ async def post_message(
         )
     ).scalar_one_or_none()
     [message] = await _hydrate(db, group_id, [{**row, "author": author or "You"}])
-    _announce(background, group_id, {"type": "new_messages", "id": message.id})
+    _announce(db, group_id, {"type": "new_messages", "id": message.id})
     return message
 
 
@@ -490,7 +499,7 @@ async def react(
             )
     reactions = (await _reactions(db, group_id, [message_id])).get(message_id, [])
     _announce(
-        background,
+        db,
         group_id,
         {
             "type": "reactions",
@@ -508,26 +517,52 @@ MAX_FILES = 6
 
 # What the chat accepts. Anything a browser would run (HTML, SVG, scripts) is refused.
 ALLOWED_TYPES = {
-    "image/png", "image/jpeg", "image/gif", "image/webp",
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
     "application/pdf",
-    "audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/wav", "audio/x-wav", "audio/ogg", "audio/webm",
-    "video/mp4", "video/webm", "video/quicktime",
-    "text/plain", "text/markdown", "text/csv",
+    "audio/mpeg",
+    "audio/mp4",
+    "audio/x-m4a",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/ogg",
+    "audio/webm",
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "text/plain",
+    "text/markdown",
+    "text/csv",
     "application/msword",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/vnd.ms-powerpoint",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "application/vnd.ms-excel",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/zip", "application/x-zip-compressed",
+    "application/zip",
+    "application/x-zip-compressed",
 }
 
 # Browsers sometimes send a generic type; fall back to the file extension.
 BY_EXTENSION = {
-    "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
-    "webp": "image/webp", "pdf": "application/pdf", "mp3": "audio/mpeg", "m4a": "audio/mp4",
-    "wav": "audio/wav", "ogg": "audio/ogg", "mp4": "video/mp4", "webm": "video/webm",
-    "mov": "video/quicktime", "txt": "text/plain", "md": "text/markdown", "csv": "text/csv",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "gif": "image/gif",
+    "webp": "image/webp",
+    "pdf": "application/pdf",
+    "mp3": "audio/mpeg",
+    "m4a": "audio/mp4",
+    "wav": "audio/wav",
+    "ogg": "audio/ogg",
+    "mp4": "video/mp4",
+    "webm": "video/webm",
+    "mov": "video/quicktime",
+    "txt": "text/plain",
+    "md": "text/markdown",
+    "csv": "text/csv",
     "doc": "application/msword",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "ppt": "application/vnd.ms-powerpoint",
@@ -637,7 +672,7 @@ async def post_files(
         )
     ).scalar_one_or_none()
     [message] = await _hydrate(db, group_id, [{**row, "author": author or "You"}])
-    _announce(background, group_id, {"type": "new_messages", "id": message.id})
+    _announce(db, group_id, {"type": "new_messages", "id": message.id})
     return message
 
 
@@ -686,7 +721,7 @@ async def delete_message(
     ).first()
     if deleted is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found.")
-    _announce(background, group_id, {"type": "message_deleted", "id": message_id})
+    _announce(db, group_id, {"type": "message_deleted", "id": message_id})
 
 
 # Sharing from subjects ----------------------------------------------------------------------
@@ -751,79 +786,106 @@ async def _snapshot(
     not_found = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nothing to share.")
     if kind == "quiz":
         head = (
-            await db.execute(
-                text(
-                    "select q.title, s.name as subject from quizzes q join subjects s "
-                    "on s.id = q.subject_id where q.id = :id and q.user_id = (select auth.uid())"
-                ),
-                {"id": item_id},
+            (
+                await db.execute(
+                    text(
+                        "select q.title, s.name as subject from quizzes q join subjects s "
+                        "on s.id = q.subject_id where q.id = :id "
+                        "and q.user_id = (select auth.uid())"
+                    ),
+                    {"id": item_id},
+                )
             )
-        ).mappings().first()
+            .mappings()
+            .first()
+        )
         if head is None:
             raise not_found
         # Students can't read quiz answers directly (they're checked on the server). Ownership was
         # confirmed above, so the answers are copied for the group to check themselves against.
         async with service_session(sessions) as service:
             questions = (
-                await service.execute(
-                    text(
-                        "select question, options, correct_index, explanation, topic "
-                        "from quiz_questions where quiz_id = :id order by position"
-                    ),
-                    {"id": item_id},
+                (
+                    await service.execute(
+                        text(
+                            "select question, options, correct_index, explanation, topic "
+                            "from quiz_questions where quiz_id = :id order by position"
+                        ),
+                        {"id": item_id},
+                    )
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
         return {"kind": "quiz", **head, "questions": [dict(q) for q in questions]}, []
     if kind == "deck":
         head = (
-            await db.execute(
-                text(
-                    "select k.title, s.name as subject from flashcard_decks k join subjects s "
-                    "on s.id = k.subject_id where k.id = :id and k.user_id = (select auth.uid())"
-                ),
-                {"id": item_id},
+            (
+                await db.execute(
+                    text(
+                        "select k.title, s.name as subject from flashcard_decks k join subjects s "
+                        "on s.id = k.subject_id where k.id = :id "
+                        "and k.user_id = (select auth.uid())"
+                    ),
+                    {"id": item_id},
+                )
             )
-        ).mappings().first()
+            .mappings()
+            .first()
+        )
         if head is None:
             raise not_found
         cards = (
-            await db.execute(
-                text(
-                    "select term as front, definition as back from flashcards "
-                    "where deck_id = :id order by created_at"
-                ),
-                {"id": item_id},
+            (
+                await db.execute(
+                    text(
+                        "select term as front, definition as back from flashcards "
+                        "where deck_id = :id order by created_at"
+                    ),
+                    {"id": item_id},
+                )
             )
-        ).mappings().all()
+            .mappings()
+            .all()
+        )
         return {"kind": "deck", **head, "cards": [dict(c) for c in cards]}, []
     if kind == "summary":
         row = (
-            await db.execute(
-                text(
-                    "select m.title, s.name as subject, m.content, m.cites_pages from summaries m "
-                    "join subjects s on s.id = m.subject_id "
-                    "where m.id = :id and m.user_id = (select auth.uid())"
-                ),
-                {"id": item_id},
+            (
+                await db.execute(
+                    text(
+                        "select m.title, s.name as subject, m.content, m.cites_pages "
+                        "from summaries m "
+                        "join subjects s on s.id = m.subject_id "
+                        "where m.id = :id and m.user_id = (select auth.uid())"
+                    ),
+                    {"id": item_id},
+                )
             )
-        ).mappings().first()
+            .mappings()
+            .first()
+        )
         if row is None:
             raise not_found
         return {"kind": "summary", **row, "content": row["content"][:40_000]}, []
 
     # A document: the original file when it was kept, otherwise its text.
     doc = (
-        await db.execute(
-            text(
-                "select d.filename, d.page_count, s.name as subject, f.content_type, f.data, "
-                "f.storage_path, f.size_bytes "
-                "from documents d join subjects s on s.id = d.subject_id "
-                "left join document_files f on f.document_id = d.id "
-                "where d.id = :id and d.user_id = (select auth.uid())"
-            ),
-            {"id": item_id},
+        (
+            await db.execute(
+                text(
+                    "select d.filename, d.page_count, s.name as subject, f.content_type, f.data, "
+                    "f.storage_path, f.size_bytes "
+                    "from documents d join subjects s on s.id = d.subject_id "
+                    "left join document_files f on f.document_id = d.id "
+                    "where d.id = :id and d.user_id = (select auth.uid())"
+                ),
+                {"id": item_id},
+            )
         )
-    ).mappings().first()
+        .mappings()
+        .first()
+    )
     if doc is None:
         raise not_found
     if doc["content_type"] is not None and doc["size_bytes"] <= MAX_FILE_BYTES:
@@ -831,14 +893,18 @@ async def _snapshot(
         files = [(doc["filename"], doc["content_type"], original)]
     else:
         chunks = (
-            await db.execute(
-                text(
-                    "select content from document_chunks where document_id = :id "
-                    "order by chunk_index"
-                ),
-                {"id": item_id},
+            (
+                await db.execute(
+                    text(
+                        "select content from document_chunks where document_id = :id "
+                        "order by chunk_index"
+                    ),
+                    {"id": item_id},
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         body = "\n\n".join(chunks).encode("utf-8")[:MAX_FILE_BYTES]
         stem = doc["filename"].rsplit(".", 1)[0]
         files = [(f"{stem} (text).txt", "text/plain", body)]
@@ -912,7 +978,7 @@ async def share_resource(
         )
     ).scalar_one_or_none()
     [message] = await _hydrate(db, group_id, [{**row, "author": author or "You"}])
-    _announce(background, group_id, {"type": "new_messages", "id": message.id})
+    _announce(db, group_id, {"type": "new_messages", "id": message.id})
     return message
 
 
@@ -956,9 +1022,7 @@ async def save_to_subject(
         message = (
             (
                 await db.execute(
-                    text(
-                        "select resource from group_messages where id = :mid and group_id = :gid"
-                    ),
+                    text("select resource from group_messages where id = :mid and group_id = :gid"),
                     {"mid": message_id, "gid": group_id},
                 )
             )
