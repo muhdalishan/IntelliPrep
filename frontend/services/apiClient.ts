@@ -18,14 +18,44 @@ const devStudentHeader = (): Record<string, string> => {
   return student ? { 'X-Dev-User': student } : {};
 };
 
+// Vercel refuses requests over 4.5 MB. Bigger forms send their files straight to private storage
+// and pass the API a small stand-in for each; other servers answer with no address and get the
+// files directly.
+const MAX_FORM_BYTES = 4 * 1024 * 1024;
+
+const withStoredFiles = async (form: FormData): Promise<FormData> => {
+  const entries = [...form.entries()];
+  const total = entries.reduce((sum, [, value]) => sum + (value instanceof File ? value.size : 0), 0);
+  if (total <= MAX_FORM_BYTES) return form;
+  const smaller = new FormData();
+  for (const [name, value] of entries) {
+    if (!(value instanceof File) || !value.size) { smaller.append(name, value); continue; }
+    const target = await apiFetch<{ url: string | null; reference: string | null }>('/uploads', {
+      method: 'POST',
+      body: JSON.stringify({ size: value.size }),
+    });
+    if (!target.url || !target.reference) return form;
+    const sent = await fetch(target.url, {
+      method: 'PUT',
+      body: value,
+      headers: { 'Content-Type': value.type || 'application/octet-stream' },
+    }).catch(() => null);
+    if (!sent?.ok) throw new ApiError(sent?.status ?? 0, "The file couldn't be uploaded. Try again.");
+    smaller.append(name, new File([target.reference], value.name, { type: value.type }));
+  }
+  return smaller;
+};
+
 export const apiFetch = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
   // File uploads send FormData; the browser sets its multipart Content-Type itself.
   const isForm = init.body instanceof FormData;
+  const body = init.body instanceof FormData ? await withStoredFiles(init.body) : init.body;
   const token = await accessToken();
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
       ...init,
+      body,
       headers: {
         ...(isForm ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : devStudentHeader()),
@@ -36,12 +66,12 @@ export const apiFetch = async <T>(path: string, init: RequestInit = {}): Promise
     throw new ApiError(0, "Can't reach the IntelliPrep server. Is the backend running?", 'offline');
   }
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    const detail = typeof body.detail === 'string' ? body.detail : 'The request was rejected. Check the input and try again.';
+    const problem = await response.json().catch(() => ({}));
+    const detail = typeof problem.detail === 'string' ? problem.detail : 'The request was rejected. Check the input and try again.';
     if (response.status === 401 && token) {
       throw new ApiError(401, 'Your session has ended. Sign in again.', 'signed_out');
     }
-    throw new ApiError(response.status, detail, body.code);
+    throw new ApiError(response.status, detail, problem.code);
   }
   if (init.method && init.method !== 'GET') window.dispatchEvent(new Event(API_WRITE_EVENT));
   if (response.status === 204) return undefined as T;

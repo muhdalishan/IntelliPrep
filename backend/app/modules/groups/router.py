@@ -24,10 +24,12 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import event as sa_event
 from sqlalchemy import text
 
+from app.core import background as background_work
 from app.core import files as file_store
 from app.core import llm
 from app.core.config import get_settings
@@ -36,6 +38,7 @@ from app.db.errors import db_errors
 from app.db.session import Sessions, UserDb, get_sessionmaker, service_session, user_session
 from app.modules.documents.router import add_document
 from app.modules.groups.live import hub
+from app.modules.uploads.router import read_upload
 
 log = logging.getLogger(__name__)
 
@@ -375,7 +378,6 @@ def _transcribable(content_type: str) -> bool:
 
 
 # Detached background work (transcripts, live alerts), kept here so it isn't garbage-collected.
-_transcribing: set[asyncio.Task[None]] = set()
 
 
 async def _start_transcript(
@@ -386,11 +388,9 @@ async def _start_transcript(
     Background tasks run before the request's transaction commits, so the work is detached: the
     message is saved and shown straight away, and the transcript follows a few seconds later.
     """
-    task = asyncio.create_task(
+    background_work.spawn(
         _transcribe_voice_note(group_id, attachment_id, filename, content_type, data)
     )
-    _transcribing.add(task)
-    task.add_done_callback(_transcribing.discard)
 
 
 async def _transcribe_voice_note(
@@ -436,9 +436,7 @@ def _announce(db: UserDb, group_id: UUID, event: dict[str, Any]) -> None:
     never if saving fails), so the others' apps can already load what changed."""
 
     def publish(_session: object) -> None:
-        task = asyncio.get_running_loop().create_task(hub.publish(group_id, event))
-        _transcribing.add(task)
-        task.add_done_callback(_transcribing.discard)
+        background_work.spawn(hub.publish(group_id, event))
 
     sa_event.listen(db.sync_session, "after_commit", publish, once=True)
 
@@ -594,6 +592,7 @@ async def post_files(
     db: UserDb,
     background: BackgroundTasks,
     files: Annotated[list[UploadFile], File()],
+    user: Annotated[CurrentUser, Depends(get_current_user)],
     body: Annotated[str, Form(max_length=2_000)] = "",
     reply_to: Annotated[int | None, Form()] = None,
 ) -> Message:
@@ -607,7 +606,7 @@ async def post_files(
     prepared = []
     for file in files:
         kind = _file_type(file)
-        data = await file.read(MAX_FILE_BYTES + 1)
+        data = await read_upload(file, user, MAX_FILE_BYTES)
         if len(data) > MAX_FILE_BYTES:
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
@@ -695,14 +694,16 @@ async def get_file(group_id: UUID, file_id: UUID, db: UserDb) -> Response:
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
     safe_name = row["filename"].encode("ascii", "ignore").decode().replace('"', "") or "file"
-    return Response(
-        content=await file_store.load(row["data"], row["storage_path"]),
-        media_type=row["content_type"],
-        headers={
-            "Content-Disposition": f'attachment; filename="{safe_name}"',
-            "Cache-Control": "private, max-age=3600",
-        },
-    )
+    content = await file_store.load(row["data"], row["storage_path"])
+    headers = {
+        "Content-Disposition": f'attachment; filename="{safe_name}"',
+        "Cache-Control": "private, max-age=3600",
+    }
+    if get_settings().vercel:
+        # Vercel limits ordinary replies to 4.5 MB but not streamed ones.
+        parts = (content[i : i + 256_000] for i in range(0, len(content), 256_000))
+        return StreamingResponse(parts, media_type=row["content_type"], headers=headers)
+    return Response(content=content, media_type=row["content_type"], headers=headers)
 
 
 @router.delete("/{group_id}/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT)

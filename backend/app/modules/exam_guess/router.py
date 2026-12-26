@@ -24,6 +24,7 @@ from app.db.errors import db_errors
 from app.db.session import Sessions, UserDb, user_session
 from app.modules.exam_guess.processing import process_past_paper, refresh_predictions
 from app.modules.exam_guess.ranking import MIN_PAPERS
+from app.modules.uploads.router import read_upload
 
 router = APIRouter(prefix="/exam-guess", tags=["exam-guess"])
 
@@ -124,8 +125,8 @@ class Predictions(BaseModel):
     topics: list[RankedTopic]
 
 
-async def _paper_text(file: UploadFile) -> str:
-    data = await file.read(MAX_PAPER_BYTES + 1)
+async def _paper_text(file: UploadFile, user: CurrentUser) -> str:
+    data = await read_upload(file, user, MAX_PAPER_BYTES)
     if len(data) > MAX_PAPER_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="This file is over 25 MB."
@@ -175,7 +176,7 @@ async def upload_past_paper(
     exam: Annotated[ExamKind, Form()] = "final",
 ) -> PastPaper:
     """Adds a past paper; its questions are extracted and topics re-ranked in the background."""
-    content = await _paper_text(file)
+    content = await _paper_text(file, user)
     async with user_session(sessions, user) as db:
         with db_errors():
             row = (

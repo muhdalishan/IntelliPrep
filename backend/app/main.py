@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.core import maintenance
+from app.core.background import FinishBeforeReply
 from app.core.config import get_settings
 from app.core.files import StorageError
 from app.core.llm import AIUnavailable
@@ -18,6 +19,7 @@ from app.modules.adaptive_exam.router import router as adaptive_exam_router
 from app.modules.assistant.router import router as assistant_router
 from app.modules.auth.router import router as auth_router
 from app.modules.calendar.router import router as calendar_router
+from app.modules.cron.router import router as cron_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.documents.router import router as documents_router
 from app.modules.exam_guess.router import router as exam_guess_router
@@ -32,6 +34,7 @@ from app.modules.quizzes.router import router as quizzes_router
 from app.modules.rag.router import router as rag_router
 from app.modules.summaries.router import router as summaries_router
 from app.modules.tutor.router import router as tutor_router
+from app.modules.uploads.router import router as uploads_router
 from app.modules.videos.router import router as videos_router
 from app.modules.voice.router import router as voice_router
 from app.modules.workspace.router import router as workspace_router
@@ -57,6 +60,8 @@ MODULE_ROUTERS = [
     voice_router,
     videos_router,
     calendar_router,
+    uploads_router,
+    cron_router,
 ]
 
 
@@ -67,7 +72,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         # Start the local Postgres before the first request instead of during it.
         await run_in_threadpool(get_sessionmaker)
     tasks: list[asyncio.Task] = []
-    if settings.scheduler_enabled:
+    if settings.scheduler_enabled and not settings.vercel:
         # Reminders and housekeeping run inside the API process; see
         # app/modules/notifications/scheduler.py and app/core/maintenance.py.
         tasks.append(
@@ -135,6 +140,9 @@ def create_app() -> FastAPI:
         if settings.is_production:
             headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
         return response
+
+    if settings.vercel:
+        app.add_middleware(FinishBeforeReply)  # added last, so it wraps everything above
 
     @app.exception_handler(AIUnavailable)
     async def ai_unavailable(_request: Request, exc: AIUnavailable) -> JSONResponse:

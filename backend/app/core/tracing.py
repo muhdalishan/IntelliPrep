@@ -17,12 +17,13 @@ from typing import Any
 
 import httpx
 
+from app.core import background
 from app.core.config import get_settings
 
 log = logging.getLogger(__name__)
 
 MAX_CONTENT_CHARS = 4_000
-_pending: set[asyncio.Task[None]] = set()
+_pending = background.pending
 
 
 def enabled() -> bool:
@@ -114,10 +115,8 @@ def record(name: str, model: str, started: datetime, **details: Any) -> None:
     """Sends one AI call to Langfuse in the background (does nothing when tracing is off)."""
     if not enabled():
         return
-    payload = batch(name, model, started, datetime.now(UTC), **details)
     try:
-        task = asyncio.get_running_loop().create_task(_send(payload))
+        asyncio.get_running_loop()
     except RuntimeError:  # no event loop (a script): skip rather than block
         return
-    _pending.add(task)
-    task.add_done_callback(_pending.discard)
+    background.spawn(_send(batch(name, model, started, datetime.now(UTC), **details)))

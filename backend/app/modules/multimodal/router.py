@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from app.core import llm
 from app.core.security import CurrentUser, get_current_user
 from app.core.usage import AIQuota
+from app.modules.uploads.router import read_upload
 
 router = APIRouter(prefix="/multimodal", tags=["multimodal"])
 
@@ -56,11 +57,11 @@ def image_type(data: bytes) -> str | None:
 @router.post("/explain", dependencies=[AIQuota])
 async def explain_image(
     image: UploadFile,
-    _user: Annotated[CurrentUser, Depends(get_current_user)],
+    user: Annotated[CurrentUser, Depends(get_current_user)],
     subject: Annotated[str | None, Form(max_length=120)] = None,
     question: Annotated[str | None, Form(max_length=500)] = None,
 ) -> Explanation:
-    data = await image.read(MAX_IMAGE_BYTES + 1)
+    data = await read_upload(image, user, MAX_IMAGE_BYTES)
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,

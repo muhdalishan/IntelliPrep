@@ -16,6 +16,7 @@ from app.core import llm
 from app.core.config import get_settings
 from app.core.security import CurrentUser, get_current_user
 from app.core.usage import AIQuota
+from app.modules.uploads.router import read_upload
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 
@@ -48,7 +49,7 @@ async def voice_status(_user: Annotated[CurrentUser, Depends(get_current_user)])
 
 @router.post("/transcribe", dependencies=[AIQuota])
 async def transcribe(
-    _user: Annotated[CurrentUser, Depends(get_current_user)],
+    user: Annotated[CurrentUser, Depends(get_current_user)],
     audio: Annotated[UploadFile, File()],
 ) -> Transcript:
     mime = (audio.content_type or "").split(";")[0].strip().lower()
@@ -57,7 +58,7 @@ async def transcribe(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail="Send a recording (webm, mp4, ogg, wav or mp3).",
         )
-    data = await audio.read(MAX_AUDIO_BYTES + 1)
+    data = await read_upload(audio, user, MAX_AUDIO_BYTES)
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="That recording is too long."

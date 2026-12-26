@@ -86,13 +86,35 @@ async def put_object(path: str, data: bytes, content_type: str) -> None:
     raise StorageError("The file couldn't be saved. Try again.")
 
 
-async def get_object(path: str) -> bytes:
-    async with httpx.AsyncClient(timeout=60) as client:
-        response = await client.get(_object_url(path), headers=_headers())
+async def signed_upload_url(path: str) -> str:
+    """A one-time address a browser can PUT one file to, without seeing the server's key."""
+    url = f"{_base()}/object/upload/sign/{get_settings().storage_bucket}/{quote(path)}"
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.post(url, headers=_headers(), json={})
+        if not response.is_success:
+            # The bucket is created on first use, so a new project needs no manual setup.
+            await _create_bucket(client)
+            response = await client.post(url, headers=_headers(), json={})
     if not response.is_success:
-        log.error("Storage download failed: %s %s", response.status_code, response.text[:200])
-        raise StorageError("The file couldn't be loaded. Try again.")
-    return response.content
+        log.error("Signing an upload failed: %s %s", response.status_code, response.text[:200])
+        raise StorageError("The file couldn't be saved. Try again.")
+    return _base() + response.json()["url"]
+
+
+async def get_object(path: str, limit: int | None = None) -> bytes:
+    """The object's bytes; with a limit, reading stops after that many."""
+    async with httpx.AsyncClient(timeout=60) as client:
+        async with client.stream("GET", _object_url(path), headers=_headers()) as response:
+            if not response.is_success:
+                detail = (await response.aread())[:200]
+                log.error("Storage download failed: %s %s", response.status_code, detail)
+                raise StorageError("The file couldn't be loaded. Try again.")
+            data = bytearray()
+            async for chunk in response.aiter_bytes():
+                data += chunk
+                if limit is not None and len(data) >= limit:
+                    return bytes(data[:limit])
+    return bytes(data)
 
 
 async def delete_objects(paths: list[str]) -> None:

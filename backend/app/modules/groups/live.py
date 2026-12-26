@@ -8,8 +8,9 @@ Meetings: audio and video run on Daily (see app/core/daily.py). This hub keeps w
 group's call (for the Join banner and the people list), raised hands and reactions, and hands each
 participant a token for the group's private Daily room.
 
-State lives in this process. The API runs as one instance; several instances would need a shared
-bus (Postgres LISTEN/NOTIFY or Redis) for `publish`.
+State lives in this process, so live events reach only people connected to the same instance.
+Several instances (Vercel starts more under load) would need a shared bus such as Redis for
+`publish`; until then chat falls back to the page's polling.
 """
 
 import asyncio
@@ -140,6 +141,12 @@ async def _authenticate(socket: WebSocket, group_id: UUID) -> tuple[CurrentUser,
             return None
     except HTTPException:
         return None
+    name = await _member_name(user, group_id)
+    return None if name is None else (user, name)
+
+
+async def _member_name(user: CurrentUser, group_id: UUID) -> str | None:
+    """The student's name if they're in the group, otherwise None."""
     async with user_session(get_sessionmaker(), user) as db:
         member = (
             await db.execute(
@@ -147,9 +154,7 @@ async def _authenticate(socket: WebSocket, group_id: UUID) -> tuple[CurrentUser,
                 {"gid": group_id, "uid": user.id},
             )
         ).first()
-    if member is None:
-        return None
-    return user, member[0] or "Student"
+    return None if member is None else member[0] or "Student"
 
 
 async def _handle(group_id: str, room: Room, me: Connection, event: dict[str, Any]) -> None:
@@ -244,13 +249,17 @@ async def meeting_pass(
     """A token to join the group's video room, for a member connected to the group's live page."""
     room = hub.rooms.get(str(group_id))
     me = room.connections.get(body.connection) if room else None
-    if me is None or me.user_id != user.id:
+    name = me.name if me and me.user_id == user.id else None
+    if me is None and get_settings().vercel:
+        # The live connection may be on another instance, so check membership instead.
+        name = await _member_name(user, group_id)
+    if name is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Open the group first, then join the meeting.",
         )
     try:
-        granted = await daily.meeting_pass(group_id, me.id, me.name)
+        granted = await daily.meeting_pass(group_id, body.connection, name)
     except daily.MeetingsUnavailable as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)

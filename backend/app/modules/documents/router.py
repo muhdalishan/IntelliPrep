@@ -29,6 +29,7 @@ from app.db.session import Sessions, UserDb, user_session
 from app.modules.documents.chunking import chunk_pages
 from app.modules.documents.ingestion import process_document
 from app.modules.documents.parsing import PdfError, extract_pdf
+from app.modules.uploads.router import read_upload
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -64,8 +65,8 @@ class StoredDocument(BaseModel):
     owned: bool
 
 
-async def _read_upload(file: UploadFile) -> bytes:
-    data = await file.read(MAX_UPLOAD_BYTES + 1)
+async def _read_upload(file: UploadFile, user: CurrentUser) -> bytes:
+    data = await read_upload(file, user, MAX_UPLOAD_BYTES)
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
@@ -118,10 +119,10 @@ async def _pages_of(data: bytes, filename: str) -> tuple[Format, list[str], list
 
 @router.post("/extract", dependencies=[AIQuota])
 async def extract_document(
-    file: UploadFile, _user: Annotated[CurrentUser, Depends(get_current_user)]
+    file: UploadFile, user: Annotated[CurrentUser, Depends(get_current_user)]
 ) -> ExtractedDocument:
     """A PDF, deck or recording read in memory, for subjects that still live in the browser."""
-    data = await _read_upload(file)
+    data = await _read_upload(file, user)
     filename = file.filename or "document"
     if not (data.startswith(b"%PDF-") or is_pptx(data) or media.audio_type(data, filename)):
         raise HTTPException(
@@ -164,7 +165,7 @@ async def upload_document(
     sessions: Sessions,
     background: BackgroundTasks,
 ) -> StoredDocument:
-    data = await _read_upload(file)
+    data = await _read_upload(file, user)
     return await add_document(sessions, user, background, subject_id, file.filename or "", data)
 
 

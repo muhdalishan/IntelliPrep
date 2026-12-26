@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     # Scanned pages read with the vision model, per upload.
     ocr_max_pages: int = 60
 
+    # Set by Vercel itself (VERCEL=1). There the API runs only while answering requests, so the
+    # scheduler loops are off and a timer calls /api/cron/* with CRON_SECRET instead.
+    vercel: bool = False
+    cron_secret: str = ""
+
     # Reminders. The scheduler runs inside the API process and is safe to run in several
     # processes at once (rows are locked with SKIP LOCKED). Telegram and email go through an n8n
     # workflow at N8N_WEBHOOK_URL; requests are signed with N8N_WEBHOOK_SECRET.
@@ -99,6 +104,9 @@ class Settings(BaseSettings):
             "SIGNING_SECRET": self.signing_secret,
             "DATABASE_URL": "" if "localhost" in self.database_url else self.database_url,
         }
+        if self.vercel:
+            # Vercel refuses requests over 4.5 MB, so larger files go through Storage.
+            required["SUPABASE_SERVICE_ROLE_KEY"] = self.supabase_service_role_key
         if self.llm_provider == "openai":
             required["OPENAI_API_KEY"] = self.openai_api_key
         if any("localhost" in origin for origin in self.cors_origins) and self.is_production:

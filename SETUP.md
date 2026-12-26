@@ -7,12 +7,73 @@ key is in place, and until then the app says it isn't set up yet instead of brea
 
 | Kind of key | Live site | On your computer |
 |---|---|---|
-| Backend keys (no `VITE_` prefix) | **Render** → your API service → **Environment** → Add | `backend/.env` |
-| Website keys (start with `VITE_`) | **Netlify** → Site configuration → **Environment variables** | `frontend/.env.local` |
+| Backend keys (no `VITE_` prefix) | **Vercel** → backend project → **Settings** → **Environment Variables** | `backend/.env` |
+| Website keys (start with `VITE_`) | **Vercel** → frontend project → **Settings** → **Environment Variables** | `frontend/.env.local` |
 
-- Render restarts the API by itself when you save a key.
-- Netlify builds `VITE_` keys into the website, so after adding one go to **Deploys → Trigger deploy → Deploy site**.
+- New or changed keys only take effect after a redeploy: **Deployments** → latest → **⋯** → **Redeploy**.
 - Never put a secret in a `VITE_` key: everything with that prefix is visible in the browser. Only the keys this guide says are "website keys" belong there.
+
+---
+
+## Deploying on Vercel
+
+Import this repository twice, so the website and the API are separate projects.
+
+**1. Backend project:** Root Directory `backend`, Framework Preset **FastAPI**, build settings left
+as they are. Environment variables:
+
+| Name | Value |
+|---|---|
+| `ENVIRONMENT` | `production` |
+| `DATABASE_URL` | Supabase → **Connect** → **Transaction pooler** (port 6543), with the start changed to `postgresql+asyncpg://` |
+| `SUPABASE_URL` | Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role (secret) key; large uploads need it |
+| `SIGNING_SECRET` | a long random value |
+| `CRON_SECRET` | another long random value (letters and digits only) |
+| `OPENAI_API_KEY` | your OpenAI key |
+| `CORS_ORIGINS` | `["https://your-frontend.vercel.app"]` (brackets and quotes included, no `/` at the end) |
+
+The direct database address (`db.….supabase.co`) uses IPv6, which Vercel can't reach: use the pooler.
+`backend/vercel.json` runs the API in Singapore (`sin1`); change it if your Supabase project is
+in another region.
+
+**2. Frontend project:** Root Directory `frontend`, Framework Preset **Vite**. Set `VITE_API_URL` to
+`https://your-backend.vercel.app/api`, plus `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+
+**3. Supabase → Authentication → URL Configuration:** set the Site URL to the frontend's address and
+add `https://your-frontend.vercel.app/**` to the Redirect URLs.
+
+**4. Reminders.** Vercel only runs the API while it's answering requests, so Supabase calls it on a
+timer. In Supabase → **SQL Editor**, replace the address and `YOUR_CRON_SECRET` in both jobs, then run:
+
+```sql
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+
+select cron.schedule('intelliprep-reminders', '* * * * *', $$
+  select net.http_post(
+    url := 'https://your-backend.vercel.app/api/cron/reminders',
+    headers := '{"Content-Type": "application/json", "Authorization": "Bearer YOUR_CRON_SECRET"}'::jsonb,
+    timeout_milliseconds := 55000
+  );
+$$);
+
+select cron.schedule('intelliprep-maintenance', '*/5 * * * *', $$
+  select net.http_post(
+    url := 'https://your-backend.vercel.app/api/cron/maintenance',
+    headers := '{"Content-Type": "application/json", "Authorization": "Bearer YOUR_CRON_SECRET"}'::jsonb,
+    timeout_milliseconds := 290000
+  );
+$$);
+```
+
+**Limits on Vercel**
+
+- A request can run for 5 minutes, so a very long scanned document may finish indexing later.
+- Live group connections restart every 5 minutes, which briefly interrupts a video meeting.
+- Under load Vercel runs several copies of the API. Chat still arrives within a few seconds, but
+  who's online, typing and the meeting's people list may miss someone.
+- A whiteboard holding more than about 4 MB of pictures can't be saved.
 
 ---
 
@@ -114,7 +175,7 @@ GitHub Student Developer Pack.
 2. **Create project** → platform **FastAPI** → name it `intelliprep-api` → copy the **DSN**.
    Add it as a **backend key**: `SENTRY_DSN`.
 3. **Create project** again → platform **React** → name it `intelliprep-web` → copy its DSN.
-   Add it as a **website key**: `VITE_SENTRY_DSN`. Redeploy Netlify.
+   Add it as a **website key**: `VITE_SENTRY_DSN`. Redeploy the frontend.
 
 **Check it:** Sentry → **Issues** shows errors as they happen (it's quiet when all is well).
 
@@ -145,7 +206,7 @@ times and reminders into Google Calendar (one click), Apple Calendar or Outlook.
 standard calendar-subscription format, so no Google key or Google sign-in is needed.
 
 Optional **backend key**: `PUBLIC_API_URL` = your API's address including `/api`, e.g.
-`https://intelliprep-api.onrender.com/api`. The app works this out by itself; set it only if
+`https://your-backend.vercel.app/api`. The app works this out by itself; set it only if
 calendar links show the wrong address.
 
 Google refreshes subscribed calendars every few hours, so a new reminder can take a while to appear there.
@@ -162,9 +223,9 @@ Do **both** halves, website and Supabase, together. If only Supabase has it swit
 nobody can sign in.
 
 1. Sign up at <https://dash.cloudflare.com/sign-up> → **Turnstile** in the left menu → **Add widget**.
-2. Name it "IntelliPrep". Under **Hostnames** add your Netlify domain (e.g. `intelliprep.netlify.app`)
+2. Name it "IntelliPrep". Under **Hostnames** add your website's domain (e.g. `intelliprep.vercel.app`)
    and `localhost`. Widget mode: **Managed**. Create it.
-3. Copy the **Site key** → add as a **website key**: `VITE_TURNSTILE_SITE_KEY`. Redeploy Netlify.
+3. Copy the **Site key** → add as a **website key**: `VITE_TURNSTILE_SITE_KEY`. Redeploy the frontend.
 4. Copy the **Secret key** → Supabase → **Authentication** → **Attack Protection** (also called
    "Bot and Abuse Protection") → turn on **CAPTCHA protection** → provider **Turnstile** → paste the
    secret → Save.
@@ -185,7 +246,7 @@ session recordings, and browsers with "Do Not Track" are skipped.
 3. Add **website keys**:
    - `VITE_POSTHOG_KEY` = the key
    - `VITE_POSTHOG_HOST` = `https://us.i.posthog.com` (or `https://eu.i.posthog.com` for EU)
-4. Redeploy Netlify.
+4. Redeploy the frontend.
 
 **Check it:** PostHog → **Activity** shows page views within a minute of opening the site.
 
@@ -202,7 +263,7 @@ session recordings, and browsers with "Do Not Track" are skipped.
 | Google sign-in | (none) | Supabase → Authentication → Providers → Google |
 
 `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` are no longer used (Daily replaced them). You
-can delete them from Render.
+can delete them from the backend project.
 
 ---
 
