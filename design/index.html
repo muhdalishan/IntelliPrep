@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IntelliPrep, Tube design</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Gabarito:wght@400..600&display=swap" rel="stylesheet"><link rel="icon" href="logos/favicon.svg"><link href="tube.css" rel="stylesheet"></head><body>
+
+<main class="page" data-screen="landing"><nav class="bar"><span class="brand" data-brand></span><a href="#dashboard">Log in</a></nav>
+<div class="hero"><div class="say"><h1>One topic after another, then the exam</h1><div><p>Upload your notes. IntelliPrep lines up the topics and tells you which one to fill in next.</p><a class="btn big" href="#dashboard">Start with your notes</a></div></div><svg class="tube" id="land" aria-hidden="true"></svg></div></main>
+
+<main class="page" data-screen="practice"><nav class="bar"><span class="brand" data-brand></span><a href="#dashboard">Back to dashboard</a></nav>
+<section class="quiz"><h1>With a good hash function, how long does looking up a key take on average?</h1><div class="opts"></div><p class="verdict" aria-live="polite"></p><div class="after"><a class="btn big" href="#dashboard">Next</a><span>Lecture 9, page 4</span></div></section></main>
+
+<div class="app" data-screen="dashboard planner progress groups settings">
+<aside class="side" aria-label="Menu"></aside>
+
+<main class="body" data-screen="dashboard"><header class="head"><div><h1>Saturday 26 December</h1><p>4 subjects, next paper in 12 days</p></div><label class="find"><i data-g="search"></i><input id="find" placeholder="Search subjects" aria-label="Search subjects"></label><button class="soft nova" type="button"><i data-g="nova"></i><span>Ask Nova</span></button><button class="btn new" type="button"><i data-g="plus"></i>New subject</button></header>
+<section class="next"><i></i><div aria-live="polite"><h2 id="t"></h2><p id="p"></p></div><a class="btn" href="#practice">Practise, 8 min</a></section>
+<section class="panel map" aria-label="Subjects"></section>
+<section class="duo"><div><h2>Today</h2><ul class="rows" id="todo"></ul></div><div><h2>Planner</h2><div class="stages"></div><ul class="key"></ul></div></section>
+<dl class="figs"></dl>
+<section class="duo"><div><h2>Likely exam topics</h2><ul id="likely"></ul></div><div><h2>Recent notes</h2><ul class="rows" id="notes"></ul></div></section></main>
+
+<main class="body set" data-screen="settings"><header class="head"><h1>Settings</h1></header>
+<nav class="jump" aria-label="Settings sections"></nav>
+
+<section id="s-profile"><div class="about"><h2>Profile</h2><p>How you appear to your study groups</p></div>
+<form class="panel me"><label class="photo"><span>A</span><i data-g="camera"></i><input type="file" accept="image/*" aria-label="Change profile photo"></label><div><label class="lab" for="name">Name</label><div class="line"><input id="name" class="inp" value="Ali Khan" maxlength="60"><button class="btn" data-done="Saved">Save profile</button></div><p>ali@example.com</p></div></form></section>
+
+<section id="s-goal"><div class="about"><h2>Study goal</h2><p>Shown in each subject next to the days you actually studied</p></div>
+<div class="panel"><h3 id="goal-t" aria-live="polite"></h3><div class="goal" role="group" aria-label="Days a week I want to study"></div></div></section>
+
+<section id="s-look"><div class="about"><h2>Appearance</h2><p>Light for the day, dark for late nights</p></div>
+<div class="panel"><div class="themes"></div><div class="row"><div><h3>Boards in subjects</h3><p>Sticky notes and drawing canvases, under Plan</p></div><button class="sw" role="switch" aria-checked="false" aria-label="Boards in subjects"></button></div></div></section>
+
+<section id="s-nova"><div class="about"><h2>Nova</h2><p>Your study assistant, by typing or by voice</p></div>
+<div class="panel flush"><div class="hey"><div class="wave" aria-hidden="true"></div><strong>Hey <span id="hey">Nova</span></strong></div><div class="pad"><div class="row"><div><h3><label for="nova">Assistant name</label></h3><p>You wake it by saying Hey and this name</p></div><input id="nova" class="inp" value="Nova" maxlength="20"></div><div class="row"><div><h3>Listen for its name</h3><p>Keeps the microphone on while IntelliPrep is open, listening only for the name. Chrome sends that to Google</p></div><button class="sw" role="switch" aria-checked="true" aria-label="Listen for its name" id="wake"></button></div><div class="row"><div><h3>Speak replies out loud</h3><p>Typed questions still get written answers</p></div><button class="sw" role="switch" aria-checked="true" aria-label="Speak replies out loud"></button></div></div></div></section>
+
+<section id="s-alerts"><div class="about"><h2>Notifications</h2><p>Where your reminders reach you, and when they should wait</p></div>
+<div class="panel"><div class="row"><div><h3>Reminder pop-ups</h3><p>While IntelliPrep is open</p></div><button class="soft" data-done="On">Turn on</button></div>
+<div class="row"><div><h3>Browser push</h3><p>On this device, even when IntelliPrep is closed</p></div><button class="sw" role="switch" aria-checked="true" aria-label="Browser push"></button></div>
+<div class="row"><div><h3>Telegram reminders</h3><p>Sent to your Telegram, even when IntelliPrep is closed</p></div><button class="soft" data-done="Connected">Connect Telegram</button></div>
+<div class="row"><div><h3><label for="phone">SMS and WhatsApp</label></h3><p>With the country code</p></div><div class="line"><input id="phone" class="inp" type="tel" placeholder="+92 300 1234567"><button class="soft" data-done="Saved">Save</button></div></div>
+<div class="row"><div><h3>Weekly progress email</h3><p>A short summary on Sunday evenings</p></div><button class="sw" role="switch" aria-checked="false" aria-label="Weekly progress email"></button></div>
+<div class="quiet"><div class="row"><div><h3>Quiet hours</h3><p>Reminders outside the app wait until these end</p></div><div class="line"><input class="inp" type="time" id="q1" value="22:00" aria-label="Quiet from"><span>to</span><input class="inp" type="time" id="q2" value="07:00" aria-label="Quiet until"><button class="soft" data-done="Saved">Save</button></div></div><div class="day" role="img"></div><div class="ticks" aria-hidden="true"><span>Midnight</span><span>6:00</span><span>Noon</span><span>18:00</span></div></div></div></section>
+
+<section id="s-cal"><div class="about"><h2>Calendar</h2><p>Your exam dates, classes and reminders, in the calendar you already use</p></div>
+<div class="panel" id="cal"></div></section>
+
+<section id="s-account"><div class="about"><h2>Account and data</h2><p>Deleting can't be undone</p></div>
+<div class="panel"><div class="row"><div><h3><label for="pw">Change password</label></h3><p>At least 8 characters</p></div><div class="line"><input id="pw" class="inp" type="password" autocomplete="new-password" placeholder="New password"><button class="soft" id="pwb" data-done="Changed" disabled>Change</button></div></div>
+<div class="row"><div><h3>Clear data on this device</h3><p>Subjects, notes, flashcards, quizzes and reminders saved in this browser</p></div><button class="soft">Clear</button></div>
+<div class="row"><div><h3>Sign out</h3><p>Your work stays saved to your account</p></div><a class="soft" href="#landing">Sign out</a></div>
+<div class="row"><div><h3>Delete my account</h3><p>Removes your account and everything in it from our servers</p></div><button class="soft danger">Delete account</button></div></div></section></main>
+
+<main class="body" data-screen="planner progress groups"><header class="head"><h1 id="soon"></h1></header><p>This screen is not drawn yet.</p></main>
+</div><script src="tube.js"></script></body></html>

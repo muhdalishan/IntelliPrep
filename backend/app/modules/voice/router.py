@@ -1,19 +1,15 @@
-"""Nova's voice: speech to text for what students say, and a natural voice for its replies.
+"""The mic in Nova's message box: a recording comes in, and what was said goes back as text.
 
-The wake word ("Hey Nova") is still heard by the browser, for free and without sending everything
-the student says anywhere. Once Nova is listening for a command, the recording comes here and is
-transcribed by OpenAI, which handles accents and Urdu-English mixing far better than browsers.
-Replies are spoken with OpenAI's text to speech. Both count towards the daily AI budget.
+OpenAI writes it out, which handles accents and Urdu-English mixing far better than browsers. It
+counts towards the daily AI budget.
 """
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.core import llm
-from app.core.config import get_settings
 from app.core.security import CurrentUser, get_current_user
 from app.core.usage import AIQuota
 from app.modules.uploads.router import read_upload
@@ -37,16 +33,6 @@ class Transcript(BaseModel):
     text: str
 
 
-class SpeakIn(BaseModel):
-    text: str = Field(min_length=1, max_length=2_000)
-
-
-@router.get("/status")
-async def voice_status(_user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, bool]:
-    """Whether server voice is available (it uses the OpenAI key)."""
-    return {"enabled": bool(get_settings().openai_api_key)}
-
-
 @router.post("/transcribe", dependencies=[AIQuota])
 async def transcribe(
     user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -67,11 +53,3 @@ async def transcribe(
         return Transcript(text="")
     text = await llm.transcribe(data, audio.filename or "speech.webm", mime)
     return Transcript(text=text)
-
-
-@router.post("/speak", dependencies=[AIQuota])
-async def speak(
-    body: SpeakIn, _user: Annotated[CurrentUser, Depends(get_current_user)]
-) -> Response:
-    audio = await llm.speak(body.text.strip())
-    return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})

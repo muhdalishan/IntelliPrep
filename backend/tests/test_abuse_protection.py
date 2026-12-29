@@ -57,7 +57,13 @@ def test_student_can_see_what_is_left_of_today(openai, student, usage_in_memory,
     assert summarise(headers).status_code == 200
     usage_in_memory.usage[("someone-else", local_today(None))] = [9_000, 3]
     allowance = client.get("/api/auth/ai-allowance", headers=headers).json()
-    assert allowance == {"used": 1234, "budget": 10_000, "left": pytest.approx(0.8766)}
+    assert allowance == {
+        "used": 1234,
+        "budget": 10_000,
+        "left": pytest.approx(0.8766),
+        "bonus": 0,
+        "paused": False,
+    }
 
 
 def test_daily_budget_stops_ai_requests(openai, student, usage_in_memory, monkeypatch) -> None:

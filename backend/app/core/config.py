@@ -1,6 +1,27 @@
 from functools import lru_cache
+from urllib.parse import quote
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def ready_database_url(url: str) -> str:
+    """The address as Supabase shows it, made ready for the driver.
+
+    Supabase gives `postgresql://`, and people paste the password as it is; an `@` in it would
+    otherwise be read as the start of the host.
+    """
+    url = url.strip()
+    scheme, sep, rest = url.partition("://")
+    if not sep:
+        return url
+    if scheme in ("postgres", "postgresql"):
+        scheme = "postgresql+asyncpg"
+    login, at, server = rest.rpartition("@")
+    if "@" in login:
+        user, _, password = login.partition(":")
+        login = f"{user}:{quote(password, safe='')}"
+    return f"{scheme}://{login}{at}{server}"
 
 
 class Settings(BaseSettings):
@@ -12,9 +33,17 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/postgres"
 
+    @field_validator("database_url")
+    @classmethod
+    def _database_url(cls, url: str) -> str:
+        return ready_database_url(url)
+
     # Seals short-lived tokens the server hands out (e.g. adaptive exam answers). Set it in
     # staging and production so tokens survive restarts; empty means a random key per process.
     signing_secret: str = ""
+
+    # Who can open the admin panel, by email, separated by commas. They can add more admins there.
+    admin_emails: str = ""
 
     supabase_url: str = ""
     supabase_jwt_audience: str = "authenticated"
@@ -82,14 +111,16 @@ class Settings(BaseSettings):
     llm_provider: str = "openai"
     openai_api_key: str = ""
     openai_model: str = "gpt-5.4-mini"
-    # A quicker model for spoken conversation with Nova (empty: use OPENAI_MODEL).
+    # A quicker model for small jobs, such as ranking notes (empty: use OPENAI_MODEL).
     openai_fast_model: str = "gpt-4.1-mini"
-    # Nova's voice: speech to text for what students say, text to speech for its replies.
+    # Speech to text, for Nova's mic and group voice notes.
     openai_transcribe_model: str = "gpt-4o-mini-transcribe"
-    openai_speech_model: str = "gpt-4o-mini-tts"
-    openai_voice: str = "nova"
     anthropic_api_key: str = ""
     voyage_api_key: str = ""
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {email.strip().lower() for email in self.admin_emails.split(",") if email.strip()}
 
     @property
     def is_production(self) -> bool:

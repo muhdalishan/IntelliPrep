@@ -58,6 +58,8 @@ if (supabase) {
     emit();
   });
   supabase.auth.onAuthStateChange((_event, session) => {
+    // Someone else signed in here: start fresh, so nothing loaded for the last student shows.
+    if (session && current && session.user.id !== current.user.id) { window.location.reload(); return; }
     current = session;
     if (session) rememberStudent(session);
     ready = true;
@@ -190,4 +192,6 @@ export const signOut = async () => {
   localStorage.removeItem(LOCAL_FLAG);
   if (supabase) await supabase.auth.signOut();
   emit();
+  // Drops everything the open page had loaded for this student.
+  window.location.assign('/');
 };

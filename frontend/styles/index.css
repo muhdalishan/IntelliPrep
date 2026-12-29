@@ -1,0 +1,75 @@
+@import '@fontsource-variable/gabarito';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Neutral charcoal greys and one orange, no tint. In every tube: pale is done or on, orange is
+   where you are, hollow is still to come. */
+:root {
+  --ground: 239 239 239; --panel: 255 255 255; --ink: 32 32 32; --muted: 94 94 94; --line: 226 226 226; --field: 234 234 234;
+  --tube: 40 40 40; --hollow: 122 122 122; --soft: 184 184 184; --on: 25 25 25; --done: 230 230 230; --here: 254 148 106; --mid: 146 146 146;
+  --side: 32 32 32; --rail: 52 52 52; --btn: 32 32 32; --btntext: 255 255 255; --danger: 179 40 38;
+  -webkit-tap-highlight-color: transparent; text-size-adjust: 100%;
+}
+.dark {
+  --ground: 25 25 25; --panel: 32 32 32; --ink: 242 242 242; --muted: 177 177 177; --line: 49 49 49; --field: 46 46 46;
+  --tube: 46 46 46; --hollow: 122 122 122; --soft: 177 177 177; --done: 230 230 230;
+  --side: 32 32 32; --rail: 46 46 46; --btn: 242 242 242; --btntext: 25 25 25; --danger: 254 107 109;
+  color-scheme: dark;
+}
+
+@layer base {
+  body { @apply bg-ground font-sans text-[17px] leading-[1.45] text-ink antialiased; overscroll-behavior-y: none; }
+  h1, h2, h3 { @apply font-medium; text-wrap: balance; }
+  h1 { @apply text-[27px] leading-[1.1] tracking-[-.02em] lg:text-[38px]; }
+  h2 { @apply text-[25px] leading-[1.2] tracking-[-.01em]; }
+  h3 { @apply text-[18px] leading-[1.3]; }
+  b, strong { @apply font-medium; }
+  ::selection { background: rgb(var(--here)); color: rgb(var(--on)); }
+  :focus-visible { outline: 3px solid rgb(var(--here)); outline-offset: 2px; }
+  input, textarea, select { caret-color: rgb(var(--here)); }
+  input::placeholder, textarea::placeholder { color: rgb(var(--muted)); opacity: 1; }
+  button:disabled { cursor: not-allowed; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--hollow) / .5) transparent; border-color: rgb(var(--line)); }
+}
+
+@layer utilities {
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+  /* The flashcard's turn */
+  .perspective-1000 { perspective: 1000px; }
+  .transform-style-3d { transform-style: preserve-3d; }
+  .backface-hidden { backface-visibility: hidden; }
+  .rotate-y-180 { transform: rotateY(180deg); }
+}
+
+/* Panels and menus open with a short settle; pages fade in. */
+.animate-in { animation: ip-enter .28s cubic-bezier(.22,1,.36,1) both; }
+@keyframes ip-enter { from { opacity: 0; transform: translateY(6px); } }
+.ip-page { animation: ip-page .24s ease-out backwards; }
+@keyframes ip-page { from { opacity: 0; } }
+.ip-float-up { animation: ip-float-up 2.4s cubic-bezier(.22,1,.36,1) forwards; }
+@keyframes ip-float-up { 0% { opacity: 0; transform: translateY(8px) scale(.8); } 15% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-90px); } }
+.ip-flash { animation: ip-flash 1.4s ease-out; }
+@keyframes ip-flash { from { background-color: rgb(var(--here) / .25); } }
+
+/* Opening Nova pushes the page left, and on narrower computers the sidebar out of the way. */
+.ip-nova { transition: width .38s cubic-bezier(.22,1,.36,1), transform .38s cubic-bezier(.22,1,.36,1); }
+.ip-side { transition: margin-left .38s cubic-bezier(.22,1,.36,1), visibility .38s; }
+@media (min-width: 1024px) and (max-width: 1679px) { html[data-nova] .ip-side { margin-left: -272px; visibility: hidden; } }
+
+/* The owl: blinks now and then, waves hello, and moves a hand while it talks. */
+.owl svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.owl .owl-pupils { transform-origin: 50% 106px; animation: owl-blink 5.5s infinite; }
+.owl .owl-arm-r { transform-origin: 256px 214px; }
+.owl .owl-arm-l { transform-origin: 62px 214px; }
+.owl[data-pose=hello] .owl-arm-r { animation: owl-wave 1s ease-in-out 3; }
+.owl[data-pose=celebrating] .owl-arm-r { animation: owl-wave .7s ease-in-out 4; }
+.owl[data-pose=celebrating] .owl-arm-l { animation: owl-wave .7s ease-in-out 4 reverse; }
+.owl[data-pose=talking] .owl-arm-r { animation: owl-wave 1.6s ease-in-out infinite; }
+@keyframes owl-blink { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(.08); } }
+@keyframes owl-wave { 0%, 100% { transform: none; } 50% { transform: rotate(9deg); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

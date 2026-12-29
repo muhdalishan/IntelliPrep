@@ -1,14 +1,12 @@
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { ImageItem, inkPath, Item, ShapeItem, StickyItem, StrokeItem, TextItem } from './model';
+import { HAND_FONT, PAPER_INK, PHOTO, shown } from './palette';
 
 // One item on the board, drawn inside the zoomed "world" layer. Every item carries
 // data-item-id so the canvas can tell what was pressed.
 
-// The board is paper in both themes, so ink on it never follows the app's dark mode.
-const PAPER_INK = '#1f2937';
-const PAPER = '#ffffff';
-
-const fontClass = (font?: string) => (font === 'hand' ? 'font-hand' : 'font-sans');
+const fontOf = (font?: string) => (font === 'hand' ? HAND_FONT : undefined);
+const HAND_SCALE = 1.2; // handwriting fonts draw small for their size
 
 interface Props {
   item: Item;
@@ -58,7 +56,7 @@ const EditableText: React.FC<{
         if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); onDone(); }
       }}
       onPointerDown={e => e.stopPropagation()}
-      className={`${className} block resize-none border-0 bg-transparent p-0 outline-none placeholder:text-black/30`}
+      className={`${className} block resize-none border-0 bg-transparent p-0 outline-none placeholder:text-on/50`}
       style={style}
     />
   );
@@ -66,23 +64,23 @@ const EditableText: React.FC<{
 
 const Sticky: React.FC<Props & { item: StickyItem }> = ({ item, editing, onText, onDoneEditing }) => {
   const size = item.fontSize ?? 18;
-  const text = { fontSize: item.font === 'hand' ? size * 1.35 : size, lineHeight: 1.3 };
+  const text = { fontSize: item.font === 'hand' ? size * HAND_SCALE : size, lineHeight: 1.3, fontFamily: fontOf(item.font) };
   return (
     <div
-      className="h-full w-full overflow-hidden rounded-[3px] p-4"
-      style={{ background: item.color, color: PAPER_INK, boxShadow: '0 1px 1px rgba(0,0,0,.06), 0 10px 18px -12px rgba(0,0,0,.35)' }}
+      className="h-full w-full overflow-hidden rounded-[6px] p-4"
+      style={{ background: shown(item.color), color: PAPER_INK, boxShadow: '0 1px 3px rgba(0,0,0,.2)' }}
     >
       {editing ? (
         <EditableText
           value={item.text}
-          placeholder="Write something…"
-          className={`h-full w-full ${fontClass(item.font)}`}
+          placeholder="Write something"
+          className="h-full w-full"
           style={text}
           onChange={t => onText(item.id, t)}
           onDone={onDoneEditing}
         />
       ) : (
-        <p className={`h-full w-full whitespace-pre-wrap break-words ${fontClass(item.font)} ${item.text ? '' : 'text-black/30'}`} style={text}>
+        <p className={`h-full w-full whitespace-pre-wrap break-words ${item.text ? '' : 'text-on/60'}`} style={text}>
           {item.text || 'Double-click to write'}
         </p>
       )}
@@ -93,9 +91,10 @@ const Sticky: React.FC<Props & { item: StickyItem }> = ({ item, editing, onText,
 const Text: React.FC<Props & { item: TextItem }> = ({ item, editing, onText, onMeasure, onDoneEditing }) => {
   const box = useRef<HTMLDivElement>(null);
   const style: React.CSSProperties = {
-    fontSize: item.font === 'hand' ? item.fontSize * 1.35 : item.fontSize,
+    fontSize: item.font === 'hand' ? item.fontSize * HAND_SCALE : item.fontSize,
+    fontFamily: fontOf(item.font),
     lineHeight: 1.25,
-    color: item.color,
+    color: shown(item.color),
     fontWeight: item.bold ? 650 : 450,
   };
   // The box grows with its text; the board keeps the height so selection fits it.
@@ -114,15 +113,15 @@ const Text: React.FC<Props & { item: TextItem }> = ({ item, editing, onText, onM
         <EditableText
           value={item.text}
           placeholder="Type here"
-          className={`w-full overflow-hidden ${fontClass(item.font)}`}
+          className="w-full overflow-hidden"
           style={style}
           grow
           onChange={t => onText(item.id, t)}
           onDone={onDoneEditing}
         />
       ) : (
-        <p className={`whitespace-pre-wrap break-words ${fontClass(item.font)}`} style={style}>
-          {item.text || <span className="opacity-30">Type here</span>}
+        <p className="whitespace-pre-wrap break-words" style={style}>
+          {item.text || <span className="opacity-60">Type here</span>}
         </p>
       )}
     </div>
@@ -133,25 +132,25 @@ const Picture: React.FC<Props & { item: ImageItem }> = ({ item, editing, onText,
   // Board previews carry no picture data: the frame shows a plain placeholder instead.
   const img = item.src
     ? <img src={item.src} alt={item.caption || 'Picture on the board'} draggable={false} className="h-full w-full select-none object-cover" />
-    : <div className="h-full w-full" style={{ background: 'linear-gradient(135deg, #d6d3d1, #e7e5e4)' }} />;
-  const shadow = '0 1px 2px rgba(0,0,0,.08), 0 14px 28px -16px rgba(0,0,0,.45)';
+    : <div className="h-full w-full bg-soft" />;
+  const shadow = '0 1px 3px rgba(0,0,0,.2)';
   if (item.frame === 'polaroid') {
     return (
-      <div className="flex h-full w-full flex-col p-[5%] pb-0" style={{ boxShadow: shadow, background: PAPER }}>
-        <div className="min-h-0 flex-1 overflow-hidden" style={{ background: '#f1efeb' }}>{img}</div>
+      <div className="flex h-full w-full flex-col p-[5%] pb-0" style={{ boxShadow: shadow, background: PHOTO }}>
+        <div className="min-h-0 flex-1 overflow-hidden bg-done">{img}</div>
         <div className="flex shrink-0 items-center justify-center px-1" style={{ height: Math.max(28, item.h * 0.16) }}>
           {editing ? (
             <EditableText
               value={item.caption ?? ''}
               placeholder="Add a caption"
-              className="w-full text-center font-hand"
-              style={{ fontSize: Math.max(16, item.w * 0.075), lineHeight: 1.1, height: '1.3em', color: PAPER_INK }}
+              className="w-full text-center"
+              style={{ fontSize: Math.max(16, item.w * 0.065), fontFamily: HAND_FONT, lineHeight: 1.1, height: '1.3em', color: PAPER_INK }}
               onChange={t => onText(item.id, t.replace(/\n/g, ' ').slice(0, 120))}
               onDone={onDoneEditing}
             />
           ) : (
-            <p className="truncate font-hand" style={{ fontSize: Math.max(16, item.w * 0.075), lineHeight: 1.1, color: PAPER_INK }}>
-              {item.caption || <span style={{ color: '#c4c0ba' }}>Double-click for a caption</span>}
+            <p className="truncate" style={{ fontSize: Math.max(16, item.w * 0.065), fontFamily: HAND_FONT, lineHeight: 1.1, color: PAPER_INK }}>
+              {item.caption || <span className="opacity-60">Double-click for a caption</span>}
             </p>
           )}
         </div>
@@ -159,16 +158,16 @@ const Picture: React.FC<Props & { item: ImageItem }> = ({ item, editing, onText,
     );
   }
   if (item.frame === 'tape') {
-    const tape = 'absolute h-[14%] min-h-[18px] w-[34%] bg-amber-100/70 shadow-[0_1px_2px_rgba(0,0,0,.08)] backdrop-blur-[1px]';
+    const tape = 'absolute h-[14%] min-h-[18px] w-[34%] bg-done/80';
     return (
-      <div className="relative h-full w-full p-[3%]" style={{ boxShadow: shadow, background: PAPER }}>
+      <div className="relative h-full w-full p-[3%]" style={{ boxShadow: shadow, background: PHOTO }}>
         {img}
         <span className={`${tape} -left-[6%] -top-[4%] -rotate-[28deg]`} />
         <span className={`${tape} -right-[6%] -top-[4%] rotate-[28deg]`} />
       </div>
     );
   }
-  if (item.frame === 'circle') return <div className="h-full w-full overflow-hidden rounded-full " style={{ boxShadow: `0 0 0 4px ${PAPER}, ${shadow}` }}>{img}</div>;
+  if (item.frame === 'circle') return <div className="h-full w-full overflow-hidden rounded-full" style={{ boxShadow: `0 0 0 4px ${PHOTO}, ${shadow}` }}>{img}</div>;
   if (item.frame === 'rounded') return <div className="h-full w-full overflow-hidden rounded-2xl" style={{ boxShadow: shadow }}>{img}</div>;
   return img;
 };
@@ -179,7 +178,7 @@ const Stroke: React.FC<{ item: StrokeItem }> = ({ item }) => {
     <svg width="100%" height="100%" viewBox={`0 0 ${item.pw} ${item.ph}`} preserveAspectRatio="none" className="overflow-visible">
       <path
         d={d}
-        fill={item.color}
+        fill={shown(item.color)}
         opacity={item.tool === 'highlighter' ? 0.4 : 1}
         style={{ pointerEvents: 'visiblePainted', mixBlendMode: item.tool === 'highlighter' ? 'multiply' : undefined }}
       />
@@ -188,7 +187,8 @@ const Stroke: React.FC<{ item: StrokeItem }> = ({ item }) => {
 };
 
 export const ShapeGraphic: React.FC<{ item: ShapeItem }> = ({ item }) => {
-  const { w, h, size, color } = item;
+  const { w, h, size } = item;
+  const color = shown(item.color);
   const fill = item.fill ? `${color}26` : 'none';
   const hit = { pointerEvents: 'visibleStroke' as const };
   if (item.kind === 'arrow') {

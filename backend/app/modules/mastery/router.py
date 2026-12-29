@@ -9,6 +9,7 @@
 """
 
 import json
+from collections import defaultdict
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -24,7 +25,7 @@ from app.core.usage import AIQuota
 from app.db.errors import db_errors
 from app.db.session import Sessions, UserDb, user_session
 from app.modules.mastery import engine
-from app.modules.mastery.store import knowledge, now
+from app.modules.mastery.store import Knowledge, knowledge, knowledge_of, now
 
 router = APIRouter(prefix="/mastery", tags=["mastery"])
 
@@ -111,17 +112,7 @@ class Overview(BaseModel):
     subjects: list[SubjectMastery]
 
 
-async def _subject(db: AsyncSession, row) -> SubjectMastery:  # noqa: ANN001 - a result row
-    known = await knowledge(db, row.id)
-    files = (
-        await db.execute(
-            text(
-                "select id, filename from documents where subject_id = :sid "
-                "and status = 'completed' order by created_at"
-            ),
-            {"sid": row.id},
-        )
-    ).all()
+def _subject(row, known: Knowledge, files: list) -> SubjectMastery:  # noqa: ANN001 - a result row
     documents = sorted(f.id for f in files)
     in_map = set(known.outline_documents)
     at = now()
@@ -185,7 +176,20 @@ async def overview(db: UserDb, subject_id: UUID | None = None) -> Overview:
     ).all()
     if subject_id is not None and not rows:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found.")
-    return Overview(subjects=[await _subject(db, row) for row in rows])
+    ids = [row.id for row in rows]
+    known = await knowledge_of(db, ids)
+    files = defaultdict(list)
+    if ids:
+        for file in await db.execute(
+            text(
+                "select id, filename, subject_id from documents "
+                "where subject_id = any(cast(:sids as uuid[])) "
+                "and status = 'completed' order by created_at"
+            ),
+            {"sids": ids},
+        ):
+            files[file.subject_id].append(file)
+    return Overview(subjects=[_subject(row, known[row.id], files[row.id]) for row in rows])
 
 
 class _Chapter(BaseModel):

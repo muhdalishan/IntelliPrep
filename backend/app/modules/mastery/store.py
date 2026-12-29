@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.session import from_json
 from app.modules.mastery.engine import (
     STREAK_TO_FIX,
     ChapterState,
@@ -127,53 +128,53 @@ class Knowledge:
     outline_updated_at: datetime | None
 
 
+_KNOWLEDGE = text(
+    """
+    select x.id as subject_id,
+      (select coalesce(json_agg(json_build_array(topic, correct, created_at)), '[]')
+        from topic_results where subject_id = x.id and user_id = (select auth.uid())) as results,
+      (select coalesce(json_object_agg(topic, chapter), '{}')
+        from topic_chapters where subject_id = x.id and user_id = (select auth.uid())) as assigned,
+      (select row_to_json(o) from (
+        select chapters, document_ids, subtopics, updated_at from subject_outlines
+        where subject_id = x.id and user_id = (select auth.uid())) o) as outline
+    from unnest(cast(:sids as uuid[])) as x(id)
+    """
+)
+
+
+async def knowledge_of(db: AsyncSession, subject_ids: list[UUID]) -> dict[UUID, Knowledge]:
+    """Several subjects in one question. Read as the student (RLS keeps it to their own results)."""
+    if not subject_ids:
+        return {}
+    rows = await db.execute(_KNOWLEDGE, {"sids": subject_ids})
+    return {row.subject_id: _known(row) for row in rows}
+
+
 async def knowledge(db: AsyncSession, subject_id: UUID) -> Knowledge:
-    """Read as the student (RLS keeps it to their own results)."""
-    rows = await db.execute(
-        text(
-            "select topic, correct, created_at from topic_results "
-            "where subject_id = :sid and user_id = (select auth.uid())"
-        ),
-        {"sid": subject_id},
-    )
-    results = [Result(r.topic, r.correct, r.created_at) for r in rows]
-    assigned = {
-        r.topic: r.chapter
-        for r in await db.execute(
-            text(
-                "select topic, chapter from topic_chapters "
-                "where subject_id = :sid and user_id = (select auth.uid())"
-            ),
-            {"sid": subject_id},
-        )
-    }
-    outline_row = (
-        await db.execute(
-            text(
-                "select chapters, document_ids, subtopics, updated_at from subject_outlines "
-                "where subject_id = :sid and user_id = (select auth.uid())"
-            ),
-            {"sid": subject_id},
-        )
-    ).first()
-    outline = (
-        [(c["name"], list(c.get("topics", []))) for c in outline_row.chapters]
-        if outline_row
-        else []
-    )
+    return (await knowledge_of(db, [subject_id]))[subject_id]
+
+
+def _known(row) -> Knowledge:  # noqa: ANN001 - a result row
+    results = [
+        Result(topic, correct, datetime.fromisoformat(at))
+        for topic, correct, at in from_json(row.results)
+    ]
+    saved = from_json(row.outline)
+    outline = [(c["name"], list(c.get("topics", []))) for c in saved["chapters"]] if saved else []
     return Knowledge(
         results=results,
-        states=chapters(results, outline, assigned),
-        outline_documents=list(outline_row.document_ids) if outline_row else [],
-        has_outline=outline_row is not None,
+        states=chapters(results, outline, from_json(row.assigned)),
+        outline_documents=[UUID(d) for d in saved["document_ids"]] if saved else [],
+        has_outline=saved is not None,
         subtopics={
             str(topic).lower(): [str(s) for s in subs if isinstance(s, str)]
-            for topic, subs in (outline_row.subtopics or {}).items()
+            for topic, subs in (saved["subtopics"] or {}).items()
             if isinstance(subs, list)
         }
-        if outline_row
+        if saved
         else {},
-        outline_updated_at=outline_row.updated_at if outline_row else None,
+        outline_updated_at=datetime.fromisoformat(saved["updated_at"]) if saved else None,
     )
 
 

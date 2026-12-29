@@ -31,37 +31,11 @@ export type Tool =
   | 'sticky' | 'text'
   | 'rect' | 'ellipse' | 'arrow';
 
+export interface Point { x: number; y: number }
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Camera { x: number; y: number; z: number }
 
-// Palettes ------------------------------------------------------------------------------------
-
-export const STICKY_COLORS = [
-  { value: '#fef08a', name: 'Yellow' },
-  { value: '#fed7aa', name: 'Orange' },
-  { value: '#fbcfe8', name: 'Pink' },
-  { value: '#ddd6fe', name: 'Violet' },
-  { value: '#bfdbfe', name: 'Blue' },
-  { value: '#bbf7d0', name: 'Green' },
-  { value: '#f5f5f4', name: 'Paper' },
-];
-
-export const INK_COLORS = [
-  { value: '#1f2937', name: 'Black' },
-  { value: '#2563eb', name: 'Blue' },
-  { value: '#dc2626', name: 'Red' },
-  { value: '#16a34a', name: 'Green' },
-  { value: '#7c3aed', name: 'Purple' },
-  { value: '#ea580c', name: 'Orange' },
-];
-
-export const HIGHLIGHT_COLORS = [
-  { value: '#fde047', name: 'Yellow' },
-  { value: '#86efac', name: 'Green' },
-  { value: '#f9a8d4', name: 'Pink' },
-  { value: '#93c5fd', name: 'Blue' },
-  { value: '#fdba74', name: 'Orange' },
-];
+// Sizes and frames ----------------------------------------------------------------------------
 
 export const INK_SIZES: Record<InkTool, number[]> = {
   pen: [2, 4, 7],
@@ -85,6 +59,8 @@ export const FRAMES: { value: Frame; name: string }[] = [
 export const newId = () =>
   (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`).slice(0, 36);
 
+export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
 export const round = (n: number) => Math.round(n * 10) / 10;
 
 export const unionRect = (rects: Rect[]): Rect | null => {
@@ -101,7 +77,7 @@ export const overlaps = (a: Rect, b: Rect) =>
   a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 /** A rectangle from two corner points, whichever way it was dragged. */
-export const rectFrom = (a: { x: number; y: number }, b: { x: number; y: number }): Rect => ({
+export const rectFrom = (a: Point, b: Point): Rect => ({
   x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y),
 });
 
@@ -183,13 +159,6 @@ export const strokeHit = (s: StrokeItem, px: number, py: number, radius: number)
 const MAX_SIDE = 1600;
 const MAX_BYTES = 1_200_000;
 
-const readAsDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(reader.result as string);
-  reader.onerror = () => reject(reader.error);
-  reader.readAsDataURL(blob);
-});
-
 /** Shrinks a picture for the board (longest side 1600px). Keeps transparency for PNGs. */
 export const preparePicture = async (file: Blob): Promise<{ src: string; width: number; height: number }> => {
   const url = URL.createObjectURL(file);
@@ -223,8 +192,6 @@ export const preparePicture = async (file: Blob): Promise<{ src: string; width: 
     URL.revokeObjectURL(url);
   }
 };
-
-export { readAsDataUrl };
 
 // Old board notes -------------------------------------------------------------------------------
 

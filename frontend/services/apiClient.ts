@@ -2,7 +2,7 @@
 // Sends the Supabase access token with every request once accounts are connected.
 import { accessToken } from "./authService";
 
-export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000/api';
+export const API_URL = import.meta.env.VITE_API_URL || `${window.location.origin}/api`;
 
 export class ApiError extends Error {
   /** `code` is set for errors the UI handles specially, e.g. "database_unavailable" or "offline". */

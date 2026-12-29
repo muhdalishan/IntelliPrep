@@ -31,19 +31,19 @@ def read_all(text: str, field: str = "reply", size: int = 1) -> str:
 @pytest.mark.parametrize("size", [1, 2, 3, 7, 1000])
 def test_reader_decodes_the_field_however_it_is_split(size):
     reply = 'Line one\nA "quoted" word, a back\\slash, café and an emoji 🎓.'
-    answer = json.dumps({"reply": reply, "speech": "not this", "actions": []})
+    answer = json.dumps({"reply": reply, "other": "not this", "actions": []})
     assert read_all(answer, size=size) == reply
 
 
 def test_reader_ignores_the_name_used_as_a_value():
-    answer = json.dumps({"speech": "reply", "reply": "the real one"})
+    answer = json.dumps({"other": "reply", "reply": "the real one"})
     assert read_all(answer, size=4) == "the real one"
 
 
 def test_reader_stops_at_the_end_of_the_field():
     reader = FieldReader("reply")
     assert reader.feed('{"reply": "done"') == "done"
-    assert reader.done and reader.feed(', "speech": "more"}') == ""
+    assert reader.done and reader.feed(', "other": "more"}') == ""
 
 
 @pytest.fixture
@@ -69,11 +69,9 @@ def stream_lines(response) -> list[dict]:
 def test_stream_sends_pieces_then_the_checked_answer(monkeypatch, headers):
     decision = _Decision(
         reply="A heap is a tree where each parent is smaller than its children.",
-        speech="A heap keeps the smallest item on top.",
         actions=[],
         suggestions=[],
         follow_ups=["How does heapify work?"],
-        end_conversation=False,
     )
     raw = decision.model_dump_json()
 
@@ -116,11 +114,9 @@ def test_stream_respects_the_rate_limit(monkeypatch, headers):
     async def fake(instructions, input, schema, max_output_tokens=6000, fast=False):
         yield _Decision(
             reply="ok",
-            speech="ok",
             actions=[],
             suggestions=[],
             follow_ups=[],
-            end_conversation=False,
         )
 
     monkeypatch.setattr(llm, "stream_structured", fake)

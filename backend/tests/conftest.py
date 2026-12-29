@@ -8,7 +8,14 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
 # Settings are read once and cached, so point them at a fake project before the app is imported.
-os.environ.setdefault("SUPABASE_URL", "https://test-project.supabase.co")
+# Set here, not left to .env, so a test run can never touch the real project or spend AI credits.
+os.environ.update(
+    SUPABASE_URL="https://test-project.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY="",
+    DATABASE_URL="postgresql+asyncpg://nobody:nothing@localhost:1/none",
+    OPENAI_API_KEY="",
+    ADMIN_EMAILS="",
+)
 
 from app.core import security  # noqa: E402
 

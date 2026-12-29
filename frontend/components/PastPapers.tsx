@@ -1,92 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioLines, Check, CheckCircle2, ChevronDown, FileStack, ListPlus, Loader2, Trash2, TriangleAlert, Upload } from 'lucide-react';
-import { Button, Card, cn } from './UIComponents';
+import { Trash2, Upload } from 'lucide-react';
+import { Button, Card, cn, Field, IconButton, Input, SectionHead, Select, Spinner } from './UIComponents';
 import { confirmAction, notify } from './Feedback';
-import {
-  deletePastPaper, ExamKind, fetchPredictions, fetchTopicDetail, listPastPapers, PastPaper, Predictions, RankedTopic, uploadPastPaper,
-} from '../services/studyService';
-import { createTask, listTasks } from '../services/workspaceService';
+import { LikelyTopic, planTitle } from './study/LikelyTopic';
+import { StepTube } from './study/StepTube';
+import { deletePastPaper, ExamKind, fetchPredictions, listPastPapers, PastPaper, Predictions, uploadPastPaper } from '../services/studyService';
+import { listTasks } from '../services/workspaceService';
 
 const POLL_MS = 4000;
 const MAX_BYTES = 25 * 1024 * 1024;
 const EXAM_LABEL: Record<ExamKind, string> = { final: 'Final', mid: 'Midterm', quiz: 'Quiz', other: 'Other' };
 
-const planTitle = (topic: string) => `Revise: ${topic}`;
+const NEEDED = 3;
 
-/** A predicted topic: how likely it is, the past questions behind it, and what to do about it. */
-const TopicCard: React.FC<{ subjectId: string; topic: RankedTopic; planned: boolean; onPlanned: (title: string) => void }> = ({ subjectId, topic, planned, onPlanned }) => {
-  const [open, setOpen] = useState(false);
-  const [questions, setQuestions] = useState<RankedTopic['example_questions'] | null>(null);
-  const [adding, setAdding] = useState(false);
-  const shown = open && questions ? questions : topic.example_questions;
-
-  const toggle = async () => {
-    const next = !open;
-    setOpen(next);
-    if (next && !questions) {
-      try {
-        setQuestions((await fetchTopicDetail(subjectId, topic.rank)).questions);
-      } catch (e) {
-        notify(e instanceof Error ? e.message : "Couldn't load the questions.", 'error');
-        setOpen(false);
-      }
-    }
-  };
-
-  const addToPlan = async () => {
-    setAdding(true);
-    try {
-      await createTask(subjectId, planTitle(topic.topic_name));
-      onPlanned(planTitle(topic.topic_name));
-      notify(`“${topic.topic_name}” added to your plan`, 'success');
-    } catch (e) {
-      notify(e instanceof Error ? e.message : "Couldn't add it to your plan.", 'error');
-    } finally {
-      setAdding(false);
-    }
-  };
-
-  const askNova = () => window.dispatchEvent(new CustomEvent('open-tutor', {
-    detail: { message: `My exam will likely ask about "${topic.topic_name}". Explain it clearly, then give me one past-paper style question to try.` },
-  }));
-
-  return (
-    <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-bold text-gray-900 dark:text-white">{topic.rank}. {topic.topic_name}</p>
-        <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">{Math.round(topic.confidence * 100)}%</span>
-      </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.round(topic.confidence * 100)}%` }} />
-      </div>
-      <p className="mt-2 text-[11px] text-gray-500">Asked in {[...topic.years].sort((a, b) => b - a).join(', ')} · {Math.round(topic.frequency * 100)}% of papers</p>
-      {shown.length > 0 && (
-        <ul className="mt-2.5 space-y-1.5 rounded-lg bg-gray-50 p-2.5 dark:bg-gray-900/50">
-          {shown.map((q, i) => (
-            <li key={i} className="text-[12px] leading-relaxed text-gray-700 dark:text-gray-300">
-              <span className="font-semibold text-gray-500">{q.year}{q.marks ? ` · ${q.marks} marks` : ''}:</span> {q.text}
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <button onClick={toggle} className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[12px] font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-white/[.06] dark:hover:text-white" aria-expanded={open}>
-          <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} />
-          {open ? 'Show fewer' : `Show all questions`}
-        </button>
-        {planned ? (
-          <span className="inline-flex h-8 items-center gap-1 px-2.5 text-[12px] font-medium text-emerald-600 dark:text-emerald-400"><Check className="h-3.5 w-3.5" /> In your plan</span>
-        ) : (
-          <button onClick={addToPlan} disabled={adding} className="inline-flex h-8 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-[12px] font-medium text-gray-700 hover:border-gray-300 hover:bg-gray-50 disabled:opacity-60 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[.04]">
-            {adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ListPlus className="h-3.5 w-3.5" />} Add to plan
-          </button>
-        )}
-        <button onClick={askNova} className="inline-flex h-8 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-[12px] font-medium text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[.04]">
-          <AudioLines className="h-3.5 w-3.5 text-primary-500" /> Ask Nova
-        </button>
-      </div>
-    </div>
-  );
+const paperLine = (p: PastPaper) => {
+  if (p.status === 'completed') return `${p.question_count} questions, ${p.filename}`;
+  return `${p.status === 'failed' ? p.failure_reason || "Couldn't read it" : 'Reading the questions'}, ${p.filename}`;
 };
 
 /**
@@ -99,6 +28,7 @@ export const PastPapers: React.FC<{ subjectId: string; enabled: boolean }> = ({ 
   const [predictions, setPredictions] = useState<Predictions | null>(null);
   const [year, setYear] = useState(() => new Date().getFullYear() - 1);
   const [exam, setExam] = useState<ExamKind>('final');
+  const picker = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [planned, setPlanned] = useState<Set<string>>(new Set());
 
@@ -138,14 +68,9 @@ export const PastPapers: React.FC<{ subjectId: string; enabled: boolean }> = ({ 
 
   if (!enabled) {
     return (
-      <Card className="flex items-start gap-3 border border-gray-200 bg-white p-5 text-left dark:border-gray-700 dark:bg-gray-800">
-        <FileStack className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
-        <div>
-          <h4 className="text-sm font-bold text-gray-800 dark:text-white">Predictions from past papers</h4>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Works for subjects saved to your account. Share this subject in the <strong>Group</strong> section to save it, then upload three or more past papers.
-          </p>
-        </div>
+      <Card>
+        <h2>Which topics keep coming up?</h2>
+        <p className="mt-2 max-w-[38em] text-muted">This works for subjects saved to your account. Share this subject with a study group to save it, then upload three or more past papers</p>
       </Card>
     );
   }
@@ -190,82 +115,70 @@ export const PastPapers: React.FC<{ subjectId: string; enabled: boolean }> = ({ 
   const completed = papers.filter(p => p.status === 'completed').length;
   const topics = predictions?.ready ? predictions.topics : [];
 
+  const waitingFor = predictions?.papers_needed ?? 0;
+
   return (
-    <Card className="space-y-5 border border-gray-200 bg-white p-5 text-left dark:border-gray-700 dark:bg-gray-800 sm:p-6">
-      <div className="flex flex-col gap-1">
-        <h3 className="flex items-center gap-2 text-base font-extrabold text-gray-900 dark:text-white">
-          <FileStack className="h-5 w-5 text-emerald-600" /> From past papers
-        </h3>
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          Upload earlier papers (PDF or text). Topics are ranked by how often and how recently they were asked.
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="text-[11px] font-bold text-gray-500">
-          Year
-          <input
-            type="number"
-            min={1990}
-            max={2100}
-            value={year}
-            onChange={e => setYear(Number(e.target.value))}
-            className="mt-1 block w-24 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-          />
-        </label>
-        <label className="text-[11px] font-bold text-gray-500">
-          Exam
-          <select
-            value={exam}
-            onChange={e => setExam(e.target.value as ExamKind)}
-            className="mt-1 block rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-          >
-            {(Object.keys(EXAM_LABEL) as ExamKind[]).map(k => <option key={k} value={k}>{EXAM_LABEL[k]}</option>)}
-          </select>
-        </label>
-        <label className={cn("inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-primary-600 px-4 text-xs font-bold text-white shadow-sm hover:bg-primary-700", uploading && "pointer-events-none opacity-60")}>
-          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-          {uploading ? 'Uploading…' : 'Upload paper'}
-          <input type="file" accept=".pdf,.txt,.md" className="hidden" onChange={upload} disabled={uploading || year < 1990 || year > 2100} />
-        </label>
-      </div>
-
-      {papers.length > 0 && (
-        <ul className="divide-y divide-gray-100 rounded-xl border border-gray-100 dark:divide-gray-800 dark:border-gray-800">
-          {papers.map(p => (
-            <li key={p.id} className="flex items-center gap-2 px-3 py-2 text-xs">
-              {p.status === 'completed' ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                : p.status === 'failed' ? <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-red-500" />
-                : <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary-500" />}
-              <span className="font-bold text-gray-800 dark:text-gray-200">{p.year} {EXAM_LABEL[p.exam]}</span>
-              <span className="min-w-0 flex-1 truncate text-gray-500">
-                {p.status === 'completed' ? `${p.question_count} questions` : p.status === 'failed' ? (p.failure_reason || "Couldn't read it") : 'Reading questions…'} · {p.filename}
-              </span>
-              <button onClick={() => remove(p)} className="p-1 text-gray-400 hover:text-red-500" aria-label={`Delete ${p.year} paper`}>
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </li>
-          ))}
-        </ul>
+    // The ranked list is the point; once there is one, the papers behind it stand beside it.
+    <div className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-5', topics.length > 0 && 'xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)]')}>
+      {topics.length > 0 && (
+        <Card>
+          <SectionHead title="Likely exam topics" note={`From your ${predictions?.papers} past papers, by how often and how recently they were asked`} />
+          <ol>
+            {topics.map(t => (
+              <LikelyTopic key={t.rank} subjectId={subjectId} topic={t} planned={planned.has(planTitle(t.topic_name))}
+                onPlanned={title => setPlanned(current => new Set(current).add(title))} />
+            ))}
+          </ol>
+        </Card>
       )}
 
-      {topics.length > 0 ? (
-        <div className="space-y-3">
-          <h4 className="text-xs font-extrabold uppercase tracking-wider text-gray-400">Likely topics · from {predictions?.papers} papers</h4>
-          {topics.map(t => (
-            <TopicCard key={t.rank} subjectId={subjectId} topic={t} planned={planned.has(planTitle(t.topic_name))}
-              onPlanned={title => setPlanned(current => new Set(current).add(title))} />
-          ))}
+      <Card>
+        <SectionHead title={topics.length > 0 ? 'Your past papers' : 'Which topics keep coming up?'} note={topics.length > 0 ? 'Add another to sharpen the list' : 'Add three past papers and the topics asked most often are listed here'} />
+
+        {topics.length === 0 && predictions && (
+          <div className="mb-7">
+            <StepTube
+              className="w-fit gap-3"
+              label="Papers read"
+              steps={Array.from({ length: NEEDED }, (_, i) => ({ state: i < completed ? 'done' : 'ahead', label: `Paper ${i + 1}${i < completed ? ', read' : ''}`, content: i + 1 }))}
+            />
+            <p className="mt-3" role="status">
+              {processing ? 'Reading questions. The list appears when it finishes'
+                : waitingFor > 0 ? `${completed} of ${NEEDED} papers read, add ${waitingFor} more`
+                : 'No ranked topics yet'}
+            </p>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Year" className="w-28">
+            <Input type="number" min={1990} max={2100} value={year} onChange={e => setYear(Number(e.target.value))} />
+          </Field>
+          <Field label="Exam">
+            <Select className="block w-40" value={exam} onChange={e => setExam(e.target.value as ExamKind)}>
+              {(Object.keys(EXAM_LABEL) as ExamKind[]).map(k => <option key={k} value={k}>{EXAM_LABEL[k]}</option>)}
+            </Select>
+          </Field>
+          <Button icon={Upload} isLoading={uploading} disabled={year < 1990 || year > 2100} onClick={() => picker.current?.click()}>{uploading ? 'Uploading' : 'Upload paper'}</Button>
+          <input ref={picker} type="file" accept=".pdf,.txt,.md" className="hidden" aria-label="Past paper" onChange={upload} disabled={uploading || year < 1990 || year > 2100} />
         </div>
-      ) : (
-        <p className="rounded-xl bg-gray-50 p-3 text-xs text-gray-500 dark:bg-gray-900 dark:text-gray-400">
-          {processing
-            ? 'Reading questions; the ranking updates when it finishes.'
-            : predictions && predictions.papers_needed > 0
-              ? `${completed} of 3 papers read. Add ${predictions.papers_needed} more to see ranked topics.`
-              : 'No ranked topics yet.'}
-        </p>
-      )}
-    </Card>
+        <p className="mt-3 text-[15px] text-muted">PDF or text, up to 25 MB</p>
+
+        {papers.length > 0 && (
+          <ul className="mt-5">
+            {papers.map(p => (
+              <li key={p.id} className="flex items-center gap-4 border-t border-line py-3.5">
+                <div className="min-w-0 flex-1">
+                  <h3>{p.year} {EXAM_LABEL[p.exam]}</h3>
+                  <p className={cn('truncate text-[15px]', p.status === 'failed' ? 'text-danger' : 'text-muted')}>{paperLine(p)}</p>
+                </div>
+                {p.status === 'processing' && <Spinner className="shrink-0 text-muted" />}
+                <IconButton label={`Delete ${p.year} paper`} icon={Trash2} size="sm" className="-mr-2" onClick={() => remove(p)} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
   );
 };

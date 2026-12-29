@@ -69,11 +69,9 @@ class Suggestion(BaseModel):
 
 class _Decision(BaseModel):
     reply: str
-    speech: str
     actions: list[Action]
     suggestions: list[Suggestion]
     follow_ups: list[str]
-    end_conversation: bool
 
 
 class SubjectRef(BaseModel):
@@ -93,14 +91,11 @@ class CommandRequest(BaseModel):
     subjects: list[SubjectRef] = Field(default_factory=list, max_length=50)
     current_subject_id: str | None = Field(default=None, max_length=64)
     history: list[Turn] = Field(default_factory=list, max_length=16)
-    voice: bool = Field(default=False, description="Spoken to: the reply is read aloud")
 
 
 class CommandResponse(BaseModel):
     reply: str
     """The full answer for the screen, in markdown."""
-    speech: str
-    """What to say out loud: short, plain, no markdown."""
     actions: list[Action]
     """Things the student asked for, done now."""
     suggestions: list[Suggestion] = Field(default_factory=list)
@@ -109,25 +104,15 @@ class CommandResponse(BaseModel):
     """Actions the model proposed that couldn't be carried out, in plain words."""
     follow_ups: list[str] = Field(default_factory=list)
     """Short questions the student might ask next."""
-    end_conversation: bool = False
-    """The student said goodbye or asked to stop: hands-free listening ends."""
     sources: list[Source] = Field(default_factory=list)
     """The student's own notes the reply drew on."""
 
 
-def _instructions(name: str, voice: bool) -> str:
-    talking = (
-        "The student is TALKING to you and hears `speech` read aloud; they also see `reply`, "
-        "so keep `reply` focused (under about 150 words) unless they ask for detail."
-        if voice
-        else "The student typed this and reads `reply`. Still fill `speech` (short, spoken)."
-    )
+def _instructions(name: str) -> str:
     return f"""You are {name}, a warm, sharp study assistant and tutor for university students in
 Pakistan preparing for exams. You understand what they mean, not just what they literally said:
 use the recent conversation to resolve "it", "that", "the second one", "same for OS" and follow-ups.
 If a request is genuinely ambiguous, ask one short clarifying question instead of guessing.
-
-{talking}
 
 reply (shown on screen, markdown):
 - Study questions: teach like an excellent tutor. Open with the answer itself in 1-2 sentences
@@ -142,9 +127,6 @@ reply (shown on screen, markdown):
   for long answers with distinct parts. No emoji. Never pad.
 - Requests that are only actions: one friendly sentence confirming what you did.
 - Small talk: be brief and human.
-
-speech (read aloud): 1-3 natural spoken sentences, no markdown, symbols or lists; say formulas in
-words. For long answers, give the gist and say the details are on screen.
 
 actions: ONLY what the student explicitly asked you to do ("remind me", "save/note this",
 "make notes", "add to my plan", "set my exam date", "open"), done now. Statements and feelings
@@ -171,8 +153,6 @@ Never suggest something already in actions, or that they declined.
 
 follow_ups: 2-3 study questions the student might ask next, each under 8 words, in their voice, e.g.
 "Show me a worked example" or "Quiz me on this" (empty for small talk or actions).
-end_conversation: true only when they say goodbye, thanks-that's-all, or ask you to stop.
-
 When passages from the student's notes are given, base study answers on them first and cite
 inline like (Lecture 4.pdf, p. 12). If they don't cover it, answer from general knowledge and
 say it isn't in their notes."""
@@ -283,12 +263,10 @@ async def command(
     sessions: Sessions,
 ) -> CommandResponse:
     prompt, passages = await _prompt(body, user, sessions)
-    # Spoken conversation needs a quick turn-around; typed questions get the deeper pass.
     decision = await llm.generate_structured(
-        _instructions(body.assistant_name, body.voice),
+        _instructions(body.assistant_name),
         prompt,
         _Decision,
-        fast=body.voice,
     )
     return _respond(body, decision, passages)
 
@@ -312,10 +290,9 @@ async def command_stream(
         async with metered(store, user.id):
             try:
                 async for item in llm.stream_structured(
-                    _instructions(body.assistant_name, body.voice),
+                    _instructions(body.assistant_name),
                     prompt,
                     _Decision,
-                    fast=body.voice,
                 ):
                     if isinstance(item, _Decision):
                         result = _respond(body, item, passages).model_dump(mode="json")
@@ -356,14 +333,12 @@ def _respond(body: CommandRequest, decision: _Decision, passages: list[Passage])
             continue
         reason = next((s.reason for s in proposals if s.action.title == action.title), "")
         suggestions.append(Suggestion(action=action, reason=reason[:160]))
-    reply = decision.reply.strip() or decision.speech.strip()
+    reply = decision.reply.strip()
     return CommandResponse(
         reply=reply,
-        speech=(decision.speech.strip() or reply)[:1_500],
         actions=actions,
         suggestions=suggestions,
         skipped=skipped,
         follow_ups=[f.strip() for f in decision.follow_ups if f.strip()][:3],
-        end_conversation=decision.end_conversation,
         sources=sources(passages, limit=4, answer=reply),
     )

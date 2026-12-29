@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, Loader2, PlaySquare, X } from 'lucide-react';
+import { ExternalLink, Play } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
-import { cn } from './UIComponents';
+import { Button, Modal } from './UIComponents';
 
 // A few short YouTube videos on a topic, opened on request (each search uses YouTube quota).
 // Videos play inside the app with YouTube's no-cookie player; hidden when the server has no key.
@@ -20,6 +20,23 @@ const videosEnabled = () => {
   return enabledCheck;
 };
 
+const VideoLink: React.FC<{ video: Video; onPlay: () => void }> = ({ video, onPlay }) => (
+  <li>
+    <button type="button" onClick={onPlay} className="group flex w-full items-center gap-4 rounded-card text-left">
+      <span className="relative aspect-video w-36 shrink-0 overflow-hidden rounded-card bg-tube">
+        {video.thumbnail && <img src={video.thumbnail} alt="" loading="lazy" className="h-full w-full object-cover" />}
+        <span className="absolute inset-0 m-auto grid h-10 w-10 place-items-center rounded-full bg-tube text-white transition-colors group-hover:bg-done group-hover:text-on">
+          <Play className="h-[18px] w-[18px] translate-x-px" fill="currentColor" strokeWidth={0} />
+        </span>
+      </span>
+      <span className="min-w-0">
+        <span className="line-clamp-2 font-medium leading-snug">{video.title}</span>
+        <span className="mt-0.5 block truncate text-[15px] text-muted">{video.channel}</span>
+      </span>
+    </button>
+  </li>
+);
+
 export const TopicVideos: React.FC<{ topic: string; className?: string }> = ({ topic, className }) => {
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
@@ -36,81 +53,41 @@ export const TopicVideos: React.FC<{ topic: string; className?: string }> = ({ t
       .catch(e => setError(e instanceof Error ? e.message : "Couldn't find videos."));
   }, [open, topic, videos, error]);
 
-  useEffect(() => {
-    if (!playing) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPlaying(null); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [playing]);
-
   if (!enabled || topic.trim().length < 2) return null;
 
   return (
     <div className={className}>
-      <button
-        onClick={() => setOpen(o => !o)}
-        aria-expanded={open}
-        className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-white/[.06] dark:hover:text-white"
-      >
-        <PlaySquare className="h-3.5 w-3.5 text-red-500" /> {open ? 'Hide videos' : 'Watch videos'}
-      </button>
+      <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? 'Hide videos' : 'Watch videos'}</Button>
 
       {open && (
-        <div className="mt-2">
-          {error ? (
-            <p className="text-xs text-gray-500">{error}</p>
-          ) : !videos ? (
-            <p className="flex items-center gap-2 text-xs text-gray-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Finding short videos…</p>
-          ) : videos.length === 0 ? (
-            <p className="text-xs text-gray-500">No videos found for this topic.</p>
-          ) : (
-            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {videos.map(v => (
-                <li key={v.id}>
-                  <button onClick={() => setPlaying(v)} className="group flex w-full gap-3 rounded-xl p-1.5 text-left hover:bg-gray-50 dark:hover:bg-white/[.04]">
-                    <span className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-lg bg-gray-200 dark:bg-white/[.06]">
-                      {v.thumbnail && <img src={v.thumbnail} alt="" loading="lazy" className="h-full w-full object-cover" />}
-                      <span className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/25">
-                        <PlaySquare className="h-6 w-6 text-white opacity-0 drop-shadow transition-opacity group-hover:opacity-100" />
-                      </span>
-                    </span>
-                    <span className="min-w-0">
-                      <span className="line-clamp-2 text-[13px] font-medium text-gray-900 dark:text-gray-100">{v.title}</span>
-                      <span className="mt-0.5 block truncate text-[11px] text-gray-500">{v.channel}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+        <div className="mt-4" role="status">
+          {error ? <p className="text-muted">{error}</p>
+            : !videos ? <p className="text-muted">Finding short videos</p>
+            : videos.length === 0 ? <p className="text-muted">No videos found for this topic</p>
+            : (
+              <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))]">
+                {videos.map(video => <VideoLink key={video.id} video={video} onPlay={() => setPlaying(video)} />)}
+              </ul>
+            )}
         </div>
       )}
 
       {playing && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-label={playing.title} onClick={() => setPlaying(null)}>
-          <div className="w-full max-w-4xl" onClick={e => e.stopPropagation()}>
-            <div className="mb-2 flex items-center justify-between gap-3 text-white">
-              <p className="truncate text-sm font-medium">{playing.title}</p>
-              <div className="flex shrink-0 items-center gap-1">
-                <a href={playing.url} target="_blank" rel="noopener noreferrer" className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-white/70 hover:bg-white/10 hover:text-white">
-                  <ExternalLink className="h-3.5 w-3.5" /> YouTube
-                </a>
-                <button onClick={() => setPlaying(null)} aria-label="Close video" className="flex h-8 w-8 items-center justify-center rounded-md text-white/70 hover:bg-white/10 hover:text-white">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            <div className={cn('aspect-video w-full overflow-hidden rounded-xl bg-black')}>
-              <iframe
-                src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(playing.id)}?autoplay=1&rel=0`}
-                title={playing.title}
-                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                allowFullScreen
-                className="h-full w-full"
-              />
-            </div>
+        <Modal wide title={playing.title} note={playing.channel} onClose={() => setPlaying(null)} footer={(
+          <a href={playing.url} target="_blank" rel="noopener noreferrer" className="inline-flex h-12 items-center gap-2 rounded-full bg-field px-5 font-medium transition-colors hover:bg-line">
+            Open on YouTube<ExternalLink className="h-[18px] w-[18px]" strokeWidth={1.75} />
+          </a>
+        )}>
+          <div className="aspect-video w-full overflow-hidden rounded-card bg-tube">
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(playing.id)}?autoplay=1&rel=0`}
+              title={playing.title}
+              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+              allowFullScreen
+              className="h-full w-full"
+            />
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

@@ -258,6 +258,15 @@ def test_failed_indexing_is_reported_and_delete_removes_chunks(
     assert client.get(f"/api/documents?subject_id={subject['id']}", headers=alice).json() == []
 
 
+def test_a_documents_text_can_be_read_back_only_by_its_owner(client, students, ai) -> None:
+    alice, bob, _ = students
+    subject = client.post("/api/workspace/subjects", json={"name": "DSA"}, headers=alice).json()
+    document = upload(client, alice, subject["id"], "avl-notes.txt", AVL).json()
+    path = f"/api/documents/{document['id']}/text"
+    assert AVL in client.get(path, headers=alice).json()["text"]
+    assert client.get(path, headers=bob).status_code == 404
+
+
 def test_unsupported_files_are_rejected(client, students, ai) -> None:
     alice, _, _ = students
     subject = client.post("/api/workspace/subjects", json={"name": "Art"}, headers=alice).json()

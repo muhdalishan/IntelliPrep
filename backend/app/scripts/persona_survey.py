@@ -39,7 +39,7 @@ MODULES = [
     "Timed exam",
     "Weak topics and My progress",
     "Exam predictions from past papers",
-    "Nova assistant (chat and voice)",
+    "Nova assistant (chat, typed or by mic)",
     "Planner, tasks and reminders",
     "Study groups, chat and meetings",
     "Boards (sticky notes and drawing)",
@@ -170,7 +170,7 @@ student's OWN course material. Modules:
   answers per topic, strengths, weaknesses, and a study pathway (fix, try, strengthen, refresh).
 - Exam predictions: upload past papers; topics ranked by how often and how recently they were
   asked, with every past question on each topic.
-- Nova assistant: chat (answer streams in) or hands-free voice. Answers from the student's notes
+- Nova assistant: chat, typed or by mic (answers stream in). Answers from the student's notes
   with the page cited; says so if the notes don't cover it. Can add tasks, notes, reminders,
   set exam dates and open sections.
 - Planner, tasks and reminders: a kanban board per subject (to study / learning / practiced /

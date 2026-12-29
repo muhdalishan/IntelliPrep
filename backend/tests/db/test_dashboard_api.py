@@ -107,6 +107,9 @@ def test_dashboard_numbers_and_who_sees_them(client, student, db) -> None:
     assert body["next_exam"]["subject_name"] == "Data Structures"
     assert body["next_exam"]["days_left"] == 10
     assert body["cards_due_today"] == 1
+    assert [row["count"] for row in body["cards_due_by_subject"]] == [1]
+    assert body["weak_topics_by_subject"] == [] and body["quizzes_taken"] == 0
+    assert body["cards_learned"] == 0
     assert body["streak_days"] == 2 and body["reviewed_today"] is True
     assert body["tasks"] == {"todo": 2, "learning": 0, "practiced": 0, "mastered": 1}
     assert body["top_predictions"] == [
@@ -133,4 +136,5 @@ def test_dashboard_numbers_and_who_sees_them(client, student, db) -> None:
     assert shared["tasks"]["todo"] == 2
     assert [d["filename"] for d in shared["recent_documents"]] == ["week3.pdf"]
     assert shared["cards_due_today"] == 0 and shared["streak_days"] == 0
+    assert shared["cards_due_by_subject"] == []
     assert shared["upcoming_reminders"] == [] and shared["top_predictions"] == []

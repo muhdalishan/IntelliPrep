@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, Gauge, Loader2, XCircle } from 'lucide-react';
-import { Button, Card, cn } from './UIComponents';
+import { Check, X } from 'lucide-react';
+import { Button, Card, cn, EmptyState, ProgressBar, Working } from './UIComponents';
 import { notify } from './Feedback';
+import { AnswerOptions } from './study/AnswerOptions';
+import { askNova, ResultHead } from './study/ResultHead';
+import { Step, StepTube } from './study/StepTube';
+import { useStartInView } from './study/useStartInView';
+import { useQuietOwl } from '../hooks/useQuietOwl';
 import {
   AdaptiveAnswer, AdaptiveQuestion, AdaptiveSummary, AnswerCheck, LEVEL_LABEL, Level,
   adaptiveSummary, checkAdaptiveAnswer, nextAdaptiveQuestion,
@@ -11,14 +16,13 @@ const QUESTIONS = 10;
 const LEVEL_ORDER: Level[] = ['easy', 'medium', 'hard', 'very_hard'];
 
 const LevelMeter: React.FC<{ level: Level }> = ({ level }) => (
-  <div className="flex items-center gap-2" aria-label={`Difficulty: ${LEVEL_LABEL[level]}`}>
-    <Gauge className="h-4 w-4 text-primary-600" />
-    <div className="flex gap-1">
+  <div className="flex items-center gap-2.5" role="img" aria-label={`Difficulty: ${LEVEL_LABEL[level]}`}>
+    <span className="font-medium">{LEVEL_LABEL[level]}</span>
+    <span className="flex gap-1 rounded-full bg-tube p-1.5">
       {LEVEL_ORDER.map((l, i) => (
-        <span key={l} className={cn('h-2 w-6 rounded-full', i <= LEVEL_ORDER.indexOf(level) ? 'bg-primary-600' : 'bg-gray-200 dark:bg-gray-700')} />
+        <span key={l} className={cn('h-3.5 w-3.5 rounded-full transition-colors duration-200', i <= LEVEL_ORDER.indexOf(level) ? 'bg-done' : 'shadow-[inset_0_0_0_2px_rgb(var(--hollow))]')} />
       ))}
-    </div>
-    <span className="text-xs font-bold text-gray-700 dark:text-gray-200">{LEVEL_LABEL[level]}</span>
+    </span>
   </div>
 );
 
@@ -41,11 +45,15 @@ export const AdaptiveExam: React.FC<{
   const [chosen, setChosen] = useState<number | null>(null);
   const [result, setResult] = useState<AnswerCheck | null>(null);
   const [summary, setSummary] = useState<AdaptiveSummary | null>(null);
+  useQuietOwl(!summary);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const started = useRef(false);
+  const next = useRef<HTMLDivElement>(null);
 
   const loadNext = async (nextHistory: AdaptiveAnswer[], nextAsked: string[]) => {
     setBusy(true);
+    setFailed(false);
     setChosen(null);
     setResult(null);
     try {
@@ -54,7 +62,8 @@ export const AdaptiveExam: React.FC<{
       setAsked([...nextAsked, question.question.question]);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Couldn't get the next question.", 'error');
-      if (!current) onExit();
+      if (current) setFailed(true);
+      else onExit();
     } finally {
       setBusy(false);
     }
@@ -66,6 +75,9 @@ export const AdaptiveExam: React.FC<{
     loadNext([], []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The answers lock once one is chosen, so the keyboard moves on to the button that follows.
+  useEffect(() => { if (result) next.current?.querySelector('button')?.focus(); }, [result]);
 
   const answer = async (index: number) => {
     if (!current || result || busy) return;
@@ -101,96 +113,89 @@ export const AdaptiveExam: React.FC<{
     loadNext(history, asked);
   };
 
+  const top = useStartInView(summary ? 'results' : current?.token);
+
   if (summary) {
+    const weakest = summary.topics.find(t => t.correct < t.total);
     return (
-      <Card className="space-y-6 border border-gray-200 bg-white p-6 text-left dark:border-gray-700 dark:bg-gray-800 sm:p-8">
-        <div className="text-center">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Adaptive exam finished</p>
-          <p className="mt-1 text-4xl font-black text-gray-900 dark:text-white">{summary.score} / {summary.total}</p>
-          <p className="mt-1 text-sm text-gray-500">
-            Highest level reached: <strong>{LEVEL_LABEL[summary.highest_level]}</strong> · finished at <strong>{LEVEL_LABEL[summary.final_level]}</strong>
-          </p>
-        </div>
-        <div>
-          <p className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-400">By topic, weakest first</p>
-          <ul className="space-y-2">
-            {summary.topics.map(t => (
-              <li key={t.topic} className="flex items-center gap-3">
-                <span className="w-40 shrink-0 truncate text-sm font-semibold text-gray-700 dark:text-gray-200 sm:w-56">{t.topic}</span>
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-                  <div className={cn('h-full rounded-full', t.correct / t.total >= 0.7 ? 'bg-emerald-500' : t.correct / t.total >= 0.4 ? 'bg-amber-500' : 'bg-red-500')} style={{ width: `${(t.correct / t.total) * 100}%` }} />
-                </div>
-                <span className="w-10 text-right text-xs font-bold text-gray-500">{t.correct}/{t.total}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-xs text-gray-500">Missed topics were added to your weak topics in Practice.</p>
-        </div>
-        <div className="flex justify-center"><Button onClick={onExit}>Done</Button></div>
+      <Card>
+        <div ref={top} />
+        <ResultHead
+          score={summary.score}
+          total={summary.total}
+          next={weakest ? `Go over ${weakest.topic} next` : 'All right. Move on to a new topic'}
+          actions={weakest ? (
+            <>
+              <Button onClick={() => askNova(`I got ${weakest.correct} of ${weakest.total} right on ${weakest.topic} in an adaptive quiz. Explain it simply, then ask me one question to check I understand.`)}>Go over it with Nova</Button>
+              <Button variant="secondary" onClick={onExit}>Done</Button>
+            </>
+          ) : <Button onClick={onExit}>Done</Button>}
+        >
+          <p>Highest level {LEVEL_LABEL[summary.highest_level].toLowerCase()}, finished at {LEVEL_LABEL[summary.final_level].toLowerCase()}</p>
+          {weakest && <p>Missed topics were added to your weak topics</p>}
+        </ResultHead>
+        <h2 className="mb-2 mt-10">By topic, weakest first</h2>
+        <ul>
+          {summary.topics.map(t => (
+            <li key={t.topic} className="border-t border-line py-4 first:border-0">
+              <div className="mb-2.5 flex items-baseline justify-between gap-4">
+                <h3 className="min-w-0 [overflow-wrap:anywhere]">{t.topic}</h3>
+                <span className="shrink-0 tabular-nums">{t.correct}/{t.total}</span>
+              </div>
+              <ProgressBar value={(t.correct / t.total) * 100} label={`${t.topic}: ${t.correct} of ${t.total} right`} />
+            </li>
+          ))}
+        </ul>
       </Card>
     );
   }
 
+  const number = Math.min(history.length + (result ? 0 : 1), QUESTIONS);
+  const steps = Array.from({ length: QUESTIONS }, (_, i): Step => {
+    const past = history[i];
+    if (i === number - 1 && !result) return { state: 'now', label: `Question ${i + 1}`, content: i + 1 };
+    if (!past) return { state: 'ahead', label: `Question ${i + 1}, to come`, content: i + 1 };
+    return { state: 'done', label: `Question ${i + 1}, ${past.correct ? 'right' : 'wrong'}`, content: past.correct ? <Check className="h-1/2 w-full" /> : <X className="h-1/2 w-full opacity-60" /> };
+  });
+  const writing = busy && chosen === null;
+
   return (
-    <Card className="space-y-5 border border-gray-200 bg-white p-5 text-left dark:border-gray-700 dark:bg-gray-800 sm:p-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-xs font-bold text-gray-500">Question {Math.min(history.length + (result ? 0 : 1), QUESTIONS)} of {QUESTIONS}</span>
-        {current && <LevelMeter level={result?.level ?? current.level} />}
-        <button onClick={onExit} className="text-xs font-semibold text-gray-400 hover:text-gray-700 dark:hover:text-white">End exam</button>
-      </div>
-
-      {!current ? (
-        <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> Writing your first question…</div>
-      ) : (
-        <>
-          {current.focus_topic && !result && (
-            <p className="text-[11px] font-semibold text-amber-600">Focusing on a weak topic: {current.focus_topic}</p>
-          )}
-          <h3 className="text-lg font-bold leading-snug text-gray-900 dark:text-white">{current.question.question}</h3>
-          <div className="space-y-2">
-            {current.question.options.map((option, i) => {
-              const isCorrect = result?.correct_index === i;
-              const isWrongPick = result && chosen === i && !result.correct;
-              return (
-                <button
-                  key={i}
-                  onClick={() => answer(i)}
-                  disabled={!!result || busy}
-                  className={cn(
-                    'flex w-full items-center gap-3 rounded-xl border p-3.5 text-left text-sm transition-colors',
-                    !result && 'border-gray-200 hover:border-primary-400 hover:bg-primary-50/40 dark:border-gray-700 dark:hover:bg-primary-950/20',
-                    isCorrect && 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200',
-                    isWrongPick && 'border-red-400 bg-red-50 text-red-800 dark:bg-red-950/30 dark:text-red-200',
-                    result && !isCorrect && !isWrongPick && 'border-gray-100 text-gray-400 dark:border-gray-800',
-                  )}
-                >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current text-[11px] font-bold">{String.fromCharCode(65 + i)}</span>
-                  <span className="flex-1">{option}</span>
-                  {busy && chosen === i && !result && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {isCorrect && <CheckCircle2 className="h-4 w-4" />}
-                  {isWrongPick && <XCircle className="h-4 w-4" />}
-                </button>
-              );
-            })}
+    <Card>
+      <div ref={top} className="[container-type:inline-size]">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <p className="font-medium">Question {number} of {QUESTIONS}</p>
+          <div className="flex items-center gap-4">
+            {current && <LevelMeter level={result?.level ?? current.level} />}
+            <Button variant="secondary" size="sm" onClick={onExit}>End exam</Button>
           </div>
+        </div>
+        <StepTube label="Questions" steps={steps} />
 
-          {result && (
-            <div className={cn('rounded-xl p-4 text-sm', result.correct ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100' : 'bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-100')}>
-              <p className="font-bold">{result.correct ? 'Correct.' : 'Not quite.'}</p>
-              <p className="mt-1">{result.explanation}</p>
+        {failed ? (
+          <EmptyState pose="oops" title="Couldn't get the next question" note="Your answers so far are kept" action={<Button onClick={() => loadNext(history, asked)}>Try again</Button>} />
+        ) : writing || !current ? (
+          <Working title={current ? 'Writing the next question' : 'Writing your first question'} />
+        ) : (
+          <>
+            <div className="py-8 lg:py-8" aria-live="polite">
+              {current.focus_topic && !result && <p className="mb-3 text-muted">On a weak topic: {current.focus_topic}</p>}
+              <h2 className="max-w-[24em] text-[26px] leading-[1.15] tracking-[-.02em] [overflow-wrap:anywhere] lg:text-[38px]">{current.question.question}</h2>
             </div>
-          )}
-
-          {result && (
-            <div className="flex justify-end">
-              <Button onClick={proceed} disabled={busy} className="gap-2">
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {history.length >= QUESTIONS ? 'See my results' : 'Next question'} <ArrowRight className="h-4 w-4" />
-              </Button>
+            <AnswerOptions key={current.token} options={current.question.options} chosen={chosen} onChoose={answer} correct={result?.correct_index} checking={busy && !result} />
+            <div ref={next} aria-live="polite">
+              {result && (
+                <div className="animate-in mt-7 flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+                  <div className="min-w-0 max-w-[40em] flex-1 basis-72">
+                    <p className="text-[24px] font-medium">{result.correct ? 'Correct' : 'Not this one'}</p>
+                    <p className="mt-1.5 text-muted">{result.explanation}</p>
+                  </div>
+                  <Button onClick={proceed} isLoading={busy}>{history.length >= QUESTIONS ? 'See my results' : 'Next question'}</Button>
+                </div>
+              )}
             </div>
-          )}
-        </>
-      )}
+          </>
+        )}
+      </div>
     </Card>
   );
 };

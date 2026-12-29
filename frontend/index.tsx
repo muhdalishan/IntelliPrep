@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import './styles/index.css';
 import App from './App';
 import { initMonitoring, reportError } from './services/monitoring';
 
@@ -17,11 +18,11 @@ class ErrorBoundary extends React.Component<{ fallback: React.ReactNode; childre
 /** Shown if something breaks badly; the error has already been reported when Sentry is on. */
 function CrashScreen() {
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, fontFamily: 'Geist, system-ui, sans-serif', background: '#0b0d10', color: '#e5e7eb' }}>
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, fontFamily: '"Gabarito Variable", system-ui, sans-serif', background: '#191919', color: '#f2f2f2' }}>
       <div style={{ maxWidth: 420, textAlign: 'center' }}>
         <p style={{ fontSize: 18, fontWeight: 600, margin: '0 0 8px' }}>Something went wrong</p>
-        <p style={{ fontSize: 14, color: '#9ca3af', margin: '0 0 20px' }}>Reload the page to carry on. Your work is saved.</p>
-        <button onClick={() => window.location.reload()} style={{ height: 40, padding: '0 20px', borderRadius: 999, border: 0, background: '#0d9488', color: 'white', fontWeight: 500, cursor: 'pointer' }}>Reload</button>
+        <p style={{ fontSize: 14, color: '#b1b1b1', margin: '0 0 20px' }}>Reload the page to carry on. Your work is saved.</p>
+        <button onClick={() => window.location.reload()} style={{ height: 40, padding: '0 20px', borderRadius: 999, border: 0, background: '#fe946a', color: '#191919', fontWeight: 500, cursor: 'pointer' }}>Reload</button>
       </div>
     </div>
   );

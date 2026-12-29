@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
-import { Button, cn } from './UIComponents';
+import { Button, cn, Modal } from './UIComponents';
 
 type Tone = 'info' | 'success' | 'error';
 
@@ -29,9 +29,9 @@ export const confirmAction = (options: Omit<ConfirmRequest, 'resolve'>): Promise
   });
 
 const TONE_STYLES: Record<Tone, { icon: React.ElementType; className: string }> = {
-  info: { icon: Info, className: 'text-primary-600 dark:text-primary-300' },
-  success: { icon: CheckCircle2, className: 'text-emerald-600 dark:text-emerald-400' },
-  error: { icon: AlertTriangle, className: 'text-red-600 dark:text-red-400' },
+  info: { icon: Info, className: 'text-ink' },
+  success: { icon: CheckCircle2, className: 'text-ink' },
+  error: { icon: AlertTriangle, className: 'text-danger' },
 };
 
 /** Mounted once in App: renders toasts and the confirm dialog. */
@@ -56,13 +56,6 @@ export const FeedbackHost: React.FC = () => {
     };
   }, []);
 
-  useEffect(() => {
-    if (!request) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') answer(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [request]);
-
   const answer = (ok: boolean) => {
     request?.resolve(ok);
     setRequest(null);
@@ -70,16 +63,16 @@ export const FeedbackHost: React.FC = () => {
 
   return (
     <>
-      <div className="pointer-events-none fixed inset-x-4 top-4 z-[100] flex flex-col items-center gap-2 sm:inset-x-auto sm:right-6 sm:items-end" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-4 top-4 z-[120] flex flex-col items-center gap-2" aria-live="polite">
         {toasts.map(toast => {
           const { icon: Icon, className } = TONE_STYLES[toast.tone];
           return (
             <div key={toast.id} role={toast.tone === 'error' ? 'alert' : 'status'}
-              className="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 shadow-xl animate-in fade-in slide-in-from-top-2 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
-              <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', className)} />
-              <p className="flex-1 leading-snug">{toast.message}</p>
-              <button onClick={() => setToasts(prev => prev.filter(t => t.id !== toast.id))} aria-label="Dismiss" className="text-slate-400 hover:text-slate-700 dark:hover:text-white">
-                <X className="h-4 w-4" />
+              className="animate-in pointer-events-auto flex max-w-md items-start gap-3 rounded-[26px] bg-panel py-3 pl-5 pr-3 text-ink shadow-[0_8px_32px_rgba(0,0,0,.28)]">
+              <Icon className={cn('mt-[3px] h-5 w-5 shrink-0', className)} strokeWidth={1.75} />
+              <p className="flex-1">{toast.message}</p>
+              <button type="button" onClick={() => setToasts(prev => prev.filter(t => t.id !== toast.id))} aria-label="Dismiss" className="grid h-7 w-7 place-items-center rounded-full text-muted hover:bg-field hover:text-ink">
+                <X className="h-[18px] w-[18px]" />
               </button>
             </div>
           );
@@ -87,19 +80,10 @@ export const FeedbackHost: React.FC = () => {
       </div>
 
       {request && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm" onClick={() => answer(false)}>
-          <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" onClick={e => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <h2 id="confirm-title" className="text-base font-extrabold text-slate-900 dark:text-white">{request.title}</h2>
-            {request.message && <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{request.message}</p>}
-            <div className="mt-6 flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => answer(false)}>Cancel</Button>
-              <Button autoFocus size="sm" variant={request.danger ? 'danger' : 'primary'} onClick={() => answer(true)}>
-                {request.confirmLabel || 'Confirm'}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <Modal role="alertdialog" title={request.title} note={request.message} onClose={() => answer(false)} footer={<>
+          <Button variant="secondary" onClick={() => answer(false)}>Cancel</Button>
+          <Button autoFocus variant={request.danger ? 'danger' : 'primary'} onClick={() => answer(true)}>{request.confirmLabel || 'Confirm'}</Button>
+        </>} />
       )}
     </>
   );

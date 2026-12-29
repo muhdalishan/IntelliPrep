@@ -1,6 +1,7 @@
 import { KanbanTask, StickyNote, Subject } from "../types";
 import { apiFetch } from "./apiClient";
 import { isAccountSubjectId } from "./groupService";
+import { remembered } from "./remembered";
 import { loadItems } from "./studyStore";
 
 // Subjects saved to the student's account (and subjects shared with them through groups),
@@ -53,7 +54,10 @@ export const toSubject = (remote: AccountSubject): Subject & { owned: boolean; s
   sharedIn: remote.shared_in,
 });
 
-export const listAccountSubjects = () => apiFetch<AccountSubject[]>("/workspace/subjects");
+const accountSubjects = remembered(() => apiFetch<AccountSubject[]>("/workspace/subjects"));
+export const listAccountSubjects = accountSubjects.ask;
+/** The list as last read, to show at once while a fresh one comes. */
+export const lastAccountSubjects = accountSubjects.last;
 
 /** Deletes a subject you own from your account, with everything saved under it. */
 /** Sets (or clears, with null) the exam date of a subject you own. */

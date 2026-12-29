@@ -1,4 +1,4 @@
-"""Nova's voice: recordings become text, replies become speech, only for signed-in students."""
+"""Nova's mic: recordings become text, only for signed-in students."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,12 +22,7 @@ def voice(monkeypatch):
         calls.append(("transcribe", len(audio), filename, mime_type))
         return "remind me to revise heaps tomorrow"
 
-    async def fake_speak(text):
-        calls.append(("speak", text))
-        return b"ID3-fake-mp3"
-
     monkeypatch.setattr(llm, "transcribe", fake_transcribe)
-    monkeypatch.setattr(llm, "speak", fake_speak)
     return calls
 
 
@@ -46,16 +41,7 @@ def test_only_audio_is_accepted(voice, headers) -> None:
     assert voice == []
 
 
-def test_a_reply_becomes_speech(voice, headers) -> None:
-    response = client.post(
-        "/api/voice/speak", json={"text": " Done, see you at 9. "}, headers=headers
-    )
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "audio/mpeg"
-    assert response.content == b"ID3-fake-mp3"
-    assert voice == [("speak", "Done, see you at 9.")]
-
-
 def test_voice_needs_sign_in(voice) -> None:
-    assert client.post("/api/voice/speak", json={"text": "hi"}).status_code == 401
-    assert client.get("/api/voice/status").status_code == 401
+    files = {"audio": ("speech.webm", b"webm bytes", "audio/webm")}
+    assert client.post("/api/voice/transcribe", files=files).status_code == 401
+    assert voice == []

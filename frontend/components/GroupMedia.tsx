@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Download, File as FileIcon, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo,
-  Loader2, Maximize2, Play, Presentation, X,
-} from 'lucide-react';
-import { cn } from './UIComponents';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Download, File as FileIcon, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, LucideIcon, Maximize2, Play, Presentation, X } from 'lucide-react';
+import { Button, cn, IconButton, Spinner } from './UIComponents';
 import { fileBlob, GroupAttachment } from '../services/groupService';
+import { VoiceNote } from './groups/VoiceNote';
 
 // Files in the group chat, shown by what they are: photos inline, video and audio players,
 // PDFs previewed in a viewer, and everything else as a card to download.
@@ -25,17 +24,17 @@ export const mediaKind = (type: string, name = ''): MediaKind => {
   return 'file';
 };
 
-export const KIND_STYLE: Record<MediaKind, { icon: React.ElementType; tone: string; label: string }> = {
-  image: { icon: FileImage, tone: 'text-gray-500 bg-gray-100 dark:bg-white/[.06] dark:text-gray-400', label: 'Image' },
-  video: { icon: FileVideo, tone: 'text-gray-500 bg-gray-100 dark:bg-white/[.06] dark:text-gray-400', label: 'Video' },
-  audio: { icon: FileAudio, tone: 'text-gray-500 bg-gray-100 dark:bg-white/[.06] dark:text-gray-400', label: 'Audio' },
-  pdf: { icon: FileText, tone: 'text-gray-500 bg-gray-100 dark:bg-white/[.06] dark:text-gray-400', label: 'PDF' },
-  doc: { icon: FileText, tone: 'text-gray-500 bg-gray-100 dark:bg-white/[.06] dark:text-gray-400', label: 'Word' },
-  sheet: { icon: FileSpreadsheet, tone: 'text-gray-500 bg-gray-100 dark:bg-white/[.06] dark:text-gray-400', label: 'Spreadsheet' },
-  slides: { icon: Presentation, tone: 'text-gray-500 bg-gray-100 dark:bg-white/[.06] dark:text-gray-400', label: 'Slides' },
-  text: { icon: FileText, tone: 'text-gray-500 bg-gray-100 dark:bg-white/[.06] dark:text-gray-400', label: 'Text' },
-  archive: { icon: FileArchive, tone: 'text-gray-500 bg-gray-100 dark:bg-white/[.06] dark:text-gray-400', label: 'Zip' },
-  file: { icon: FileIcon, tone: 'text-gray-500 bg-gray-100 dark:bg-white/[.06] dark:text-gray-400', label: 'File' },
+export const KIND: Record<MediaKind, { icon: LucideIcon; label: string }> = {
+  image: { icon: FileImage, label: 'Image' },
+  video: { icon: FileVideo, label: 'Video' },
+  audio: { icon: FileAudio, label: 'Audio' },
+  pdf: { icon: FileText, label: 'PDF' },
+  doc: { icon: FileText, label: 'Word' },
+  sheet: { icon: FileSpreadsheet, label: 'Spreadsheet' },
+  slides: { icon: Presentation, label: 'Slides' },
+  text: { icon: FileText, label: 'Text' },
+  archive: { icon: FileArchive, label: 'Zip' },
+  file: { icon: FileIcon, label: 'File' },
 };
 
 export const formatSize = (bytes: number) =>
@@ -43,7 +42,7 @@ export const formatSize = (bytes: number) =>
 
 // One download per file for the whole session; previews reuse the same object URL.
 const urls = new Map<string, Promise<string>>();
-export const fileUrl = (groupId: string, file: GroupAttachment) => {
+const fileUrl = (groupId: string, file: GroupAttachment) => {
   if (!urls.has(file.id)) {
     const loading = fileBlob(groupId, file.id).then(blob => URL.createObjectURL(blob));
     loading.catch(() => urls.delete(file.id));
@@ -52,7 +51,7 @@ export const fileUrl = (groupId: string, file: GroupAttachment) => {
   return urls.get(file.id)!;
 };
 
-const useFileUrl = (groupId: string, file: GroupAttachment, enabled: boolean) => {
+export const useFileUrl = (groupId: string, file: GroupAttachment, enabled: boolean) => {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -71,153 +70,101 @@ export const downloadFile = async (groupId: string, file: GroupAttachment) => {
   a.click();
 };
 
-/** Full-screen viewer for photos, PDFs and video. */
+/** Full-screen viewer for photos, PDFs and video. Always dark, so the file stands out. */
 export const MediaViewer: React.FC<{ groupId: string; file: GroupAttachment; onClose: () => void }> = ({ groupId, file, onClose }) => {
   const kind = mediaKind(file.content_type, file.filename);
   const { url, failed } = useFileUrl(groupId, file, true);
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    return () => { window.removeEventListener('keydown', onKey); before?.focus?.(); };
+  }, []);
 
-  return (
-    <div className="fixed inset-0 z-[80] flex flex-col bg-black/85 backdrop-blur-sm animate-in" role="dialog" aria-label={file.filename} onClick={onClose}>
-      <div className="flex h-14 shrink-0 items-center justify-between gap-3 px-4 text-white" onClick={e => e.stopPropagation()}>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{file.filename}</p>
-          <p className="text-xs text-white/60">{KIND_STYLE[kind].label} · {formatSize(file.size_bytes)}</p>
+  return createPortal(
+    <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={file.filename} onClick={onClose} className="dark animate-in fixed inset-0 z-[115] flex flex-col bg-ground text-ink outline-none">
+      <div className="flex shrink-0 items-center gap-2 px-4 py-3 lg:px-8" onClick={e => e.stopPropagation()}>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{file.filename}</p>
+          <p className="text-[15px] text-muted">{KIND[kind].label}, {formatSize(file.size_bytes)}</p>
         </div>
-        <div className="flex items-center gap-1">
-          <button onClick={() => downloadFile(groupId, file)} className="flex h-9 items-center gap-1.5 rounded-md px-3 text-sm hover:bg-white/10" aria-label="Download">
-            <Download className="h-4 w-4" /> <span className="hidden sm:inline">Download</span>
-          </button>
-          <button onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-white/10" aria-label="Close viewer">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+        <Button variant="secondary" onClick={() => downloadFile(groupId, file)}>Download</Button>
+        <IconButton icon={X} label="Close viewer" onClick={onClose} />
       </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center p-4 pt-0" onClick={e => e.stopPropagation()}>
-        {failed ? <p className="text-sm text-white/70">Couldn't open this file.</p>
-          : !url ? <Loader2 className="h-6 w-6 animate-spin text-white/70" />
-          : kind === 'image' ? <img src={url} alt={file.filename} className="max-h-full max-w-full rounded-lg object-contain shadow-2xl" />
-          : kind === 'video' ? <video src={url} controls autoPlay className="max-h-full max-w-full rounded-lg shadow-2xl" />
-          : kind === 'pdf' ? <iframe src={url} title={file.filename} className="h-full w-full max-w-5xl rounded-lg bg-white" />
-          : <p className="text-sm text-white/70">No preview for this type. Download it to open.</p>}
+      <div className="flex min-h-0 flex-1 items-center justify-center p-4 pt-0 lg:px-8 lg:pb-8">
+        {failed ? <p className="text-muted">Couldn't open this file</p>
+          : !url ? <Spinner className="h-7 w-7" />
+          : kind === 'image' ? <img src={url} alt={file.filename} onClick={e => e.stopPropagation()} className="max-h-full max-w-full rounded-card object-contain" />
+          : kind === 'video' ? <video src={url} controls autoPlay onClick={e => e.stopPropagation()} className="max-h-full max-w-full rounded-card" />
+          : kind === 'pdf' ? <iframe src={url} title={file.filename} className="h-full w-full max-w-5xl rounded-card bg-panel" />
+          : <p className="text-muted">There's no preview for this type of file. Download it to open it</p>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 
-const Thumb: React.FC<{ groupId: string; file: GroupAttachment; onOpen: () => void; className?: string }> = ({ groupId, file, onOpen, className }) => {
+export const Thumb: React.FC<{ groupId: string; file: GroupAttachment; onOpen: () => void; className?: string }> = ({ groupId, file, onOpen, className }) => {
   const { url, failed } = useFileUrl(groupId, file, true);
   return (
-    <button onClick={onOpen} className={cn("group/thumb relative block overflow-hidden rounded-lg bg-black/5 dark:bg-white/5", className)} aria-label={`Open ${file.filename}`}>
-      {url ? <img src={url} alt={file.filename} className="h-full w-full object-cover transition-opacity duration-150 group-hover/thumb:opacity-90" />
-        : <span className="flex h-full w-full items-center justify-center">{failed ? <FileImage className="h-5 w-5 text-gray-400" /> : <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}</span>}
-      <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-black/50 text-white opacity-0 transition-opacity group-hover/thumb:opacity-100">
-        <Maximize2 className="h-3.5 w-3.5" />
-      </span>
+    <button type="button" onClick={onOpen} aria-label={`Open ${file.filename}`} className={cn('grid place-items-center overflow-hidden rounded-[24px] bg-field text-muted', className)}>
+      {url ? <img src={url} alt={file.filename} className="h-full w-full object-cover transition-opacity duration-150 hover:opacity-90" />
+        : failed ? <FileImage className="h-6 w-6" strokeWidth={1.75} /> : <Spinner />}
     </button>
   );
 };
 
 const VideoTile: React.FC<{ groupId: string; file: GroupAttachment }> = ({ groupId, file }) => {
   const [play, setPlay] = useState(false);
-  const { url } = useFileUrl(groupId, file, play);
-  return play && url ? (
-    <video src={url} controls autoPlay className="w-full max-w-sm rounded-lg bg-black" />
-  ) : (
-    <button onClick={() => setPlay(true)} className="relative flex aspect-video w-full max-w-sm items-center justify-center overflow-hidden rounded-lg bg-gray-900 text-white">
-      {play ? <Loader2 className="h-6 w-6 animate-spin" /> : (
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/15 transition-colors hover:bg-white/25">
-          <Play className="ml-0.5 h-5 w-5 fill-white" />
-        </span>
-      )}
-      <span className="absolute bottom-2 left-2 right-2 truncate text-left text-xs text-white/80">{file.filename} · {formatSize(file.size_bytes)}</span>
+  const { url, failed } = useFileUrl(groupId, file, play);
+  if (play && url) return <video src={url} controls autoPlay className="w-[360px] max-w-full rounded-[24px] bg-tube" />;
+  return (
+    <button type="button" onClick={() => setPlay(true)} aria-label={`Play ${file.filename}`} className="relative grid aspect-video w-[360px] max-w-full place-items-center overflow-hidden rounded-[24px] bg-tube text-white">
+      <span className="grid h-16 w-16 place-items-center rounded-full bg-done text-on">{play && !failed ? <Spinner /> : <Play className="ml-1 h-6 w-6 fill-current" strokeWidth={0} />}</span>
+      <span className="absolute inset-x-5 bottom-3.5 truncate text-left text-[15px] text-soft">{failed ? "Couldn't load this video" : `${file.filename}, ${formatSize(file.size_bytes)}`}</span>
     </button>
   );
 };
 
-const AudioTile: React.FC<{ groupId: string; file: GroupAttachment; mine: boolean }> = ({ groupId, file, mine }) => {
-  const [play, setPlay] = useState(false);
-  const { url } = useFileUrl(groupId, file, play);
+export const FileCard: React.FC<{ groupId: string; file: GroupAttachment; onPreview?: () => void; className?: string }> = ({ groupId, file, onPreview, className }) => {
+  const { icon: Icon, label } = KIND[mediaKind(file.content_type, file.filename)];
   return (
-    <div className={cn("w-64 max-w-full rounded-lg border p-2.5", mine ? "border-white/20 bg-white/10" : "border-gray-200 bg-white dark:border-white/[.08] dark:bg-white/[.03]")}>
-      <div className="flex items-center gap-2.5">
-        <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-md", KIND_STYLE.audio.tone)}><FileAudio className="h-4 w-4" /></span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium">{file.filename}</p>
-          <p className={cn("text-[11px]", mine ? "text-white/70" : "text-gray-500")}>{formatSize(file.size_bytes)}</p>
-        </div>
-        {!play && (
-          <button onClick={() => setPlay(true)} className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-900 text-white transition-colors hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white")} aria-label={`Play ${file.filename}`}>
-            <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
-          </button>
-        )}
+    <div className={cn('flex w-full items-center gap-3 rounded-[24px] bg-field py-2.5 pl-4 pr-2', className)}>
+      <Icon className="h-5 w-5 shrink-0 text-muted" strokeWidth={1.75} />
+      <div className="min-w-0 flex-1 leading-tight">
+        <p className="line-clamp-3 [overflow-wrap:anywhere]" title={file.filename}>{file.filename}</p>
+        <p className="mt-0.5 text-[15px] text-muted">{label}, {formatSize(file.size_bytes)}</p>
       </div>
-      {play && (url ? <audio src={url} controls autoPlay className="mt-2 h-9 w-full" /> : <Loader2 className="mx-auto mt-2 h-4 w-4 animate-spin" />)}
-      {file.transcript_status === 'pending' && (
-        <p className={cn("mt-2 flex items-center gap-1.5 text-[11px]", mine ? "text-white/70" : "text-gray-500")}>
-          <Loader2 className="h-3 w-3 animate-spin" /> Writing it out…
-        </p>
-      )}
-      {file.transcript_status === 'done' && file.transcript && (
-        <p className={cn("mt-2 whitespace-pre-wrap break-words border-t pt-2 text-[12px] leading-relaxed", mine ? "border-white/15 text-white/90" : "border-gray-100 text-gray-700 dark:border-white/[.06] dark:text-gray-300")}>
-          {file.transcript}
-        </p>
-      )}
-    </div>
-  );
-};
-
-export const FileCard: React.FC<{ groupId: string; file: GroupAttachment; mine?: boolean; onPreview?: () => void }> = ({ groupId, file, mine = false, onPreview }) => {
-  const kind = mediaKind(file.content_type, file.filename);
-  const style = KIND_STYLE[kind];
-  return (
-    <div className={cn("flex w-64 max-w-full items-center gap-2.5 rounded-lg border p-2.5", mine ? "border-white/20 bg-white/10" : "border-gray-200 bg-white dark:border-white/[.08] dark:bg-white/[.03]")}>
-      <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-md", style.tone)}><style.icon className="h-4.5 w-4.5" /></span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-xs font-medium">{file.filename}</p>
-        <p className={cn("text-[11px]", mine ? "text-white/70" : "text-gray-500")}>{style.label} · {formatSize(file.size_bytes)}</p>
+      <div className="flex shrink-0">
+        {onPreview && <IconButton size="sm" className="hover:bg-line" icon={Maximize2} label={`Preview ${file.filename}`} onClick={onPreview} />}
+        <IconButton size="sm" className="hover:bg-line" icon={Download} label={`Download ${file.filename}`} onClick={() => downloadFile(groupId, file)} />
       </div>
-      {onPreview && (
-        <button onClick={onPreview} className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-md", mine ? "hover:bg-white/15" : "text-gray-500 hover:bg-gray-100 dark:hover:bg-white/[.06]")} title="Preview" aria-label={`Preview ${file.filename}`}>
-          <Maximize2 className="h-3.5 w-3.5" />
-        </button>
-      )}
-      <button onClick={() => downloadFile(groupId, file)} className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-md", mine ? "hover:bg-white/15" : "text-gray-500 hover:bg-gray-100 dark:hover:bg-white/[.06]")} title="Download" aria-label={`Download ${file.filename}`}>
-        <Download className="h-3.5 w-3.5" />
-      </button>
     </div>
   );
 };
 
 /** All of a message's files, laid out by type. */
-export const MessageMedia: React.FC<{ groupId: string; files: GroupAttachment[]; mine: boolean; onOpen: (file: GroupAttachment) => void }> = ({ groupId, files, mine, onOpen }) => {
+export const MessageMedia: React.FC<{ groupId: string; files: GroupAttachment[]; onOpen: (file: GroupAttachment) => void }> = ({ groupId, files, onOpen }) => {
   const images = files.filter(f => mediaKind(f.content_type, f.filename) === 'image');
   const rest = files.filter(f => mediaKind(f.content_type, f.filename) !== 'image');
+  const single = images.length === 1;
   return (
-    <div className="space-y-1.5">
+    <>
       {images.length > 0 && (
-        <div className={cn("grid gap-1", images.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
-          {images.map((file, i) => (
-            <Thumb
-              key={file.id}
-              groupId={groupId}
-              file={file}
-              onOpen={() => onOpen(file)}
-              className={cn(images.length === 1 ? "max-h-72 w-full max-w-sm aspect-[4/3]" : "aspect-square w-32 sm:w-36", images.length === 3 && i === 0 && "col-span-2 w-full aspect-[2/1]")}
-            />
-          ))}
+        <div className={cn('grid w-[360px] max-w-full gap-1.5', !single && 'grid-cols-2')}>
+          {images.map((file, i) => <Thumb key={file.id} groupId={groupId} file={file} onOpen={() => onOpen(file)} className={single ? 'aspect-[4/3]' : images.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : 'aspect-square'} />)}
         </div>
       )}
       {rest.map(file => {
         const kind = mediaKind(file.content_type, file.filename);
         if (kind === 'video') return <VideoTile key={file.id} groupId={groupId} file={file} />;
-        if (kind === 'audio') return <AudioTile key={file.id} groupId={groupId} file={file} mine={mine} />;
-        return <FileCard key={file.id} groupId={groupId} file={file} mine={mine} onPreview={kind === 'pdf' ? () => onOpen(file) : undefined} />;
+        if (kind === 'audio') return <VoiceNote key={file.id} groupId={groupId} file={file} />;
+        return <FileCard key={file.id} groupId={groupId} file={file} onPreview={kind === 'pdf' ? () => onOpen(file) : undefined} className="w-[340px] max-w-full" />;
       })}
-    </div>
+    </>
   );
 };

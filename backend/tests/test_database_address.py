@@ -1,5 +1,8 @@
 """The local and test databases are reached by swapping only the database name in the address."""
 
+from sqlalchemy.engine import make_url
+
+from app.core.config import Settings
 from app.db.local_dev import with_database
 
 
@@ -17,3 +20,17 @@ def test_tcp_address_changes_only_the_name() -> None:
     assert (
         with_database(base, "intelliprep") == "postgresql://postgres:@127.0.0.1:58671/intelliprep"
     )
+
+
+def test_supabase_address_works_as_pasted() -> None:
+    pasted = "postgresql://postgres.abc:p@ss!w@rd@aws-1.pooler.supabase.com:5432/postgres"
+    url = make_url(Settings(database_url=pasted).database_url)
+    assert url.drivername == "postgresql+asyncpg"
+    assert (url.username, url.password) == ("postgres.abc", "p@ss!w@rd")
+    assert (url.host, url.port) == ("aws-1.pooler.supabase.com", 5432)
+
+
+def test_an_address_that_already_works_is_left_alone() -> None:
+    ready = "postgresql+asyncpg://postgres.abc:p%40ss@aws-1.pooler.supabase.com:5432/postgres"
+    assert Settings(database_url=ready).database_url == ready
+    assert Settings(database_url="local").database_url == "local"

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronsUpDown, FlaskConical } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { apiFetch, DEV_STUDENT_KEY } from '../services/apiClient';
+import { realAccounts } from '../services/authService';
 import { cn } from './UIComponents';
 
 interface DevSession {
@@ -18,6 +19,7 @@ export const DevStudentSwitcher: React.FC<{ className?: string }> = ({ className
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (realAccounts) return;
     apiFetch<DevSession>('/auth/dev-session').then(setSession).catch(() => setSession(null));
   }, []);
 
@@ -40,33 +42,24 @@ export const DevStudentSwitcher: React.FC<{ className?: string }> = ({ className
   return (
     <div ref={box} className={cn('relative', className)}>
       <button
+        type="button"
         onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
         title="Local test mode: switch student to try groups on one computer"
-        className={cn(
-          'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-gray-500 transition-colors hover:bg-gray-200/50 dark:text-gray-400 dark:hover:bg-white/[.04]',
-          open && 'bg-gray-200/50 dark:bg-white/[.06]'
-        )}
+        className="flex w-full justify-between gap-3 rounded-item px-3 py-2 text-left text-[15px] text-soft hover:text-white"
       >
-        <FlaskConical className="h-4 w-4 shrink-0 opacity-80" />
         <span className="shrink-0">Testing as</span>
-        <span className="min-w-0 flex-1 truncate text-left font-medium text-gray-800 dark:text-gray-200">{session.current.name}</span>
-        <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
+        <span className="truncate">{session.current.name}</span>
       </button>
       {open && (
-        <ul role="listbox" className="absolute bottom-full left-0 right-0 z-50 mb-1 overflow-hidden rounded-lg border border-gray-200 bg-white p-1 shadow-xl animate-in dark:border-white/[.08] dark:bg-gray-900">
+        <ul role="listbox" aria-label="Test student" className="animate-in absolute inset-x-0 bottom-full z-50 mb-1 rounded-card bg-panel p-1.5 text-ink shadow-xl">
           {session.students.map(student => (
             <li key={student.key}>
-              <button
-                role="option"
-                aria-selected={student.key === session.current.key}
-                onClick={() => pick(student.key)}
-                className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/[.06]"
-              >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-gray-100 text-[10px] font-medium text-gray-600 dark:bg-white/[.08] dark:text-gray-300">{student.name.charAt(0)}</span>
-                <span className="flex-1 text-left">{student.name}</span>
-                {student.key === session.current.key && <Check className="h-3.5 w-3.5 text-primary-500" />}
+              <button type="button" role="option" aria-selected={student.key === session.current.key} onClick={() => pick(student.key)}
+                className="flex h-11 w-full items-center justify-between rounded-[14px] px-3 text-left hover:bg-field">
+                {student.name}
+                {student.key === session.current.key && <Check className="h-[18px] w-[18px]" />}
               </button>
             </li>
           ))}

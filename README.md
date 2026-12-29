@@ -47,7 +47,7 @@ Frontend:
 ```bash
 cd frontend
 npm install
-npm run dev                 # http://localhost:3000
+npm run dev                 # http://localhost:3001
 ```
 
 `DATABASE_URL=local` runs a private Postgres on your machine, so no Supabase project is needed for

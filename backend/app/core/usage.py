@@ -7,7 +7,9 @@ background job) it runs in, so the budget counts what the AI provider actually b
 
 The rate limit is kept in memory per API process (Redis replaces it when there are several,
 IP-21); the daily budget is stored in the database (ai_usage) so it holds across processes and
-restarts. "Today" is the date in Pakistan, so the budget resets at midnight there.
+restarts. Admins can give a student their own daily amount, extra credits for when it runs out,
+or pause their AI (ai_credits, see modules/admin). "Today" is the date in
+Pakistan, so the budget resets at midnight there.
 """
 
 import time
@@ -15,6 +17,7 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Protocol
 
@@ -28,6 +31,8 @@ from app.core.streaks import local_today
 from app.db.session import get_sessionmaker
 
 WINDOW_SECONDS = 60
+# What the admin panel calls one credit.
+TOKENS_PER_CREDIT = 1000
 
 _meter: ContextVar[list[int] | None] = ContextVar("ai_usage_meter", default=None)
 
@@ -39,7 +44,25 @@ def record_tokens(tokens: int) -> None:
         meter.append(tokens)
 
 
+@dataclass(frozen=True)
+class Plan:
+    """What a student may use: tokens per day, extra tokens after that, and whether AI is paused."""
+
+    daily: int
+    bonus: int = 0
+    paused: bool = False
+
+
+PLAN = text(
+    "select coalesce(c.daily_tokens, s.daily_tokens, cast(:default as bigint)) as daily, "
+    "coalesce(c.bonus_tokens, 0) as bonus, coalesce(c.paused, false) as paused "
+    "from (select 1) one left join ai_settings s on true "
+    "left join ai_credits c on c.user_id = :uid"
+)
+
+
 class UsageStore(Protocol):
+    async def plan(self, user_id: str) -> Plan: ...
     async def tokens_on(self, user_id: str, day: date) -> int: ...
     async def add(self, user_id: str, day: date, tokens: int, requests: int) -> None: ...
 
@@ -56,17 +79,39 @@ class DatabaseUsageStore:
             )
             return value.scalar() or 0
 
+    async def _plan(self, db: AsyncSession, user_id: str) -> Plan:
+        row = await db.execute(
+            PLAN, {"uid": user_id, "default": get_settings().ai_daily_token_budget}
+        )
+        return Plan(**row.mappings().one())
+
+    async def plan(self, user_id: str) -> Plan:
+        async with self.factory() as db:
+            return await self._plan(db, user_id)
+
     async def add(self, user_id: str, day: date, tokens: int, requests: int) -> None:
         async with self.factory() as db, db.begin():
-            await db.execute(
+            total = await db.execute(
                 text(
                     "insert into ai_usage (user_id, day, tokens, requests) "
                     "values (:uid, :day, :tokens, :requests) on conflict (user_id, day) do update "
                     "set tokens = ai_usage.tokens + excluded.tokens, "
-                    "requests = ai_usage.requests + excluded.requests"
+                    "requests = ai_usage.requests + excluded.requests returning tokens"
                 ),
                 {"uid": user_id, "day": day, "tokens": tokens, "requests": requests},
             )
+            # Whatever this request used beyond the day's amount comes out of the extra credits.
+            after = total.scalar_one()
+            daily = (await self._plan(db, user_id)).daily
+            beyond = max(0, after - daily) - max(0, after - tokens - daily)
+            if beyond:
+                await db.execute(
+                    text(
+                        "update ai_credits set bonus_tokens = greatest(0, bonus_tokens - :beyond) "
+                        "where user_id = :uid"
+                    ),
+                    {"uid": user_id, "beyond": beyond},
+                )
 
 
 class MemoryUsageStore:
@@ -74,6 +119,10 @@ class MemoryUsageStore:
 
     def __init__(self) -> None:
         self.usage: dict[tuple[str, date], list[int]] = defaultdict(lambda: [0, 0])
+        self.plans: dict[str, Plan] = {}
+
+    async def plan(self, user_id: str) -> Plan:
+        return self.plans.get(user_id) or Plan(get_settings().ai_daily_token_budget)
 
     async def tokens_on(self, user_id: str, day: date) -> int:
         return self.usage[(user_id, day)][0]
@@ -112,8 +161,15 @@ limiter = RateLimiter()
 
 
 async def _check(user: CurrentUser, store: UsageStore) -> None:
-    """Refuses (429) when the student is over the per-minute limit or today's budget."""
+    """Refuses when the student's AI is paused (403), or they are over the per-minute limit or
+    out of credits (429)."""
     settings = get_settings()
+    plan = await store.plan(user.id)
+    if plan.paused:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="AI is paused on your account. Contact your IntelliPrep admin.",
+        )
     wait = limiter.retry_after(user.id, settings.ai_requests_per_minute)
     if wait:
         raise HTTPException(
@@ -121,8 +177,7 @@ async def _check(user: CurrentUser, store: UsageStore) -> None:
             detail=f"Too many AI requests in a minute. Try again in {wait} seconds.",
             headers={"Retry-After": str(wait)},
         )
-    today = local_today(None)
-    if await store.tokens_on(user.id, today) >= settings.ai_daily_token_budget:
+    if not plan.bonus and await store.tokens_on(user.id, local_today(None)) >= plan.daily:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="You've used today's AI allowance. It resets at midnight (Pakistan time).",

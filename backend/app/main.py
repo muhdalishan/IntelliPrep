@@ -14,8 +14,9 @@ from app.core.background import FinishBeforeReply
 from app.core.config import get_settings
 from app.core.files import StorageError
 from app.core.llm import AIUnavailable
-from app.db.session import get_sessionmaker
+from app.db.session import get_sessionmaker, warm_up
 from app.modules.adaptive_exam.router import router as adaptive_exam_router
+from app.modules.admin.router import router as admin_router
 from app.modules.assistant.router import router as assistant_router
 from app.modules.auth.router import router as auth_router
 from app.modules.calendar.router import router as calendar_router
@@ -62,6 +63,7 @@ MODULE_ROUTERS = [
     calendar_router,
     uploads_router,
     cron_router,
+    admin_router,
 ]
 
 
@@ -72,6 +74,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         # Start the local Postgres before the first request instead of during it.
         await run_in_threadpool(get_sessionmaker)
     tasks: list[asyncio.Task] = []
+    if settings.database_url != "local" and not settings.vercel:
+        tasks.append(asyncio.create_task(warm_up(get_sessionmaker())))
     if settings.scheduler_enabled and not settings.vercel:
         # Reminders and housekeeping run inside the API process; see
         # app/modules/notifications/scheduler.py and app/core/maintenance.py.

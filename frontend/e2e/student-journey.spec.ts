@@ -48,7 +48,6 @@ test('a student goes from sign-in to a quiz, their progress and a mind map', asy
   // Add a subject; it's saved to the account.
   await page.getByRole('button', { name: 'Add a subject' }).click();
   await page.locator('input[name="name"]').fill(subjectName);
-  await page.locator('input[name="teacher"]').fill('Dr. Test');
   await page.locator('form').getByRole('button', { name: 'Add subject' }).click();
   await page.getByText(subjectName).first().click();
   await expect(page).toHaveURL(/\/subject\/[0-9a-f-]{36}/);
@@ -74,8 +73,8 @@ test('a student goes from sign-in to a quiz, their progress and a mind map', asy
 
   // Ask Nova about the notes: the answer comes from them and names the file it used.
   await page.goto(`/subject/${subjectId}?tab=overview`);
-  await page.getByRole('button', { name: 'Ask Nova' }).click();
-  await page.getByPlaceholder(/anything/).fill('Where do the light-dependent reactions happen?');
+  await page.getByRole('button', { name: 'Ask Nova', exact: true }).click();
+  await page.getByLabel('Message Nova').fill('Where do the light-dependent reactions happen?');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText(/thylakoid/i).first()).toBeVisible({ timeout: 90_000 });
   await expect(page.getByText(/photosynthesis\.md, p\. 1/).first()).toBeVisible();
@@ -83,7 +82,7 @@ test('a student goes from sign-in to a quiz, their progress and a mind map', asy
 
   // Take a quiz made from the notes.
   await page.goto(`/subject/${subjectId}?tab=quiz&focus=${encodeURIComponent('Photosynthesis')}`);
-  await page.getByRole('button', { name: 'Make quiz' }).click();
+  await page.getByRole('button', { name: 'Start quiz' }).click();
   const options = page.getByRole('radiogroup', { name: 'Options' }).getByRole('radio');
   await expect(options.first()).toBeVisible({ timeout: 150_000 });
   for (let i = 0; i < 20; i++) {

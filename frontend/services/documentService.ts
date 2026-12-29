@@ -73,6 +73,10 @@ export const uploadDocument = (subjectId: string, file: File) => {
 export const listDocuments = (subjectId: string) =>
   apiFetch<StoredDocument[]>(`/documents?subject_id=${encodeURIComponent(subjectId)}`);
 
+/** A stored document's text, for notes added on another device. */
+export const documentText = (documentId: string) =>
+  apiFetch<{ text: string }>(`/documents/${documentId}/text`).then(r => r.text);
+
 export const deleteDocument = (documentId: string) =>
   apiFetch<void>(`/documents/${documentId}`, { method: "DELETE" });
 

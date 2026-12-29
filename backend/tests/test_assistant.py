@@ -50,7 +50,7 @@ def decide(monkeypatch):
 
 
 def decision(reply: str, actions=(), **extra) -> _Decision:
-    base = dict(speech=reply, suggestions=[], follow_ups=[], end_conversation=False)
+    base = dict(suggestions=[], follow_ups=[])
     return _Decision(reply=reply, actions=list(actions), **(base | extra))
 
 
@@ -117,17 +117,6 @@ def test_rejects_empty_message(headers) -> None:
     assert send(headers, "").status_code == 422
 
 
-def test_typed_and_spoken_messages_are_told_apart(decide, headers) -> None:
-    calls = decide(decision("A stack is LIFO.", speech="A stack is last in, first out."))
-    typed = send(headers, "explain stacks").json()
-    send(headers, "explain stacks", voice=True)
-    assert "typed this" in calls[0]["instructions"] and "TALKING" not in calls[0]["instructions"]
-    assert "TALKING" in calls[1]["instructions"]
-    assert (calls[0]["fast"], calls[1]["fast"]) == (False, True)  # the quick model when spoken
-    assert typed["reply"] == "A stack is LIFO."
-    assert typed["speech"] == "A stack is last in, first out."
-
-
 def test_suggestions_are_checked_and_never_repeat_actions(decide, headers) -> None:
     exam = action(type="set_exam_date", subject_id="2", title="DSA exam", due="2026-12-12")
     remind = action(type="set_reminder", subject_id="2", title="Revise DSA", due="2026-12-11T20:00")
@@ -186,11 +175,6 @@ def test_the_current_subject_fills_in_and_notes_can_be_personal(decide, headers)
     on_dashboard = send(headers, "add it").json()
     assert [a["type"] for a in on_dashboard["actions"]] == ["add_note"]  # task needs a subject
     assert on_dashboard["actions"][0]["subject_id"] is None
-
-
-def test_goodbye_ends_the_conversation(decide, headers) -> None:
-    decide(decision("Bye! Good luck.", end_conversation=True))
-    assert send(headers, "thanks, that's all", voice=True).json()["end_conversation"] is True
 
 
 def test_answers_use_the_students_notes_and_return_sources(decide, headers, notes) -> None:

@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.core import files, llm, media, ocr
+from app.core.schemas import MAX_NOTES_CHARS
 from app.core.security import CurrentUser, get_current_user
 from app.core.slides import SlidesError, extract_slides, is_pptx
 from app.core.usage import AIQuota
@@ -257,6 +258,26 @@ async def list_documents(subject_id: UUID, db: UserDb) -> list[StoredDocument]:
         text(_SELECT + "where subject_id = :sid order by created_at desc"), {"sid": subject_id}
     )
     return [StoredDocument(**row) for row in rows.mappings()]
+
+
+class DocumentText(BaseModel):
+    text: str
+
+
+@router.get("/{document_id}/text")
+async def document_text(document_id: UUID, db: UserDb) -> DocumentText:
+    """What was read from a document, so notes added on one device can be used on another."""
+    rows = await db.execute(
+        text(
+            "select c.content from document_chunks c join documents d on d.id = c.document_id "
+            "where d.id = :id and d.status = 'completed' order by c.chunk_index"
+        ),
+        {"id": document_id},
+    )
+    content = "\n\n".join(rows.scalars())
+    if not content:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    return DocumentText(text=content[:MAX_NOTES_CHARS])
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -39,14 +39,12 @@ export interface AssistantSuggestion {
 export interface CommandResult {
   /** The full answer, in markdown. */
   reply: string;
-  /** A short spoken version, for reading aloud. */
-  speech: string;
   actions: AssistantAction[];
   suggestions: AssistantSuggestion[];
   follow_ups: string[];
-  /** The student said goodbye: hands-free listening stops. */
-  end_conversation: boolean;
   skipped: string[];
+  /** The server couldn't answer; `reply` says why. */
+  failed?: boolean;
   /** Pages of the student's own notes the reply drew on. */
   sources?: NoteSource[];
 }
@@ -78,7 +76,6 @@ const commandBody = async (
   assistantName: string,
   currentSubjectId: string | null,
   history: AssistantTurn[],
-  voice: boolean,
 ) => ({
   message,
   assistant_name: assistantName,
@@ -86,33 +83,15 @@ const commandBody = async (
   subjects: await knownSubjects(),
   current_subject_id: currentSubjectId,
   history: history.slice(-12).map(t => ({ role: t.role, text: t.text.slice(0, 6000) })),
-  voice,
 });
 
 const failed = (error: unknown): CommandResult => {
   const reason = error instanceof ApiError ? error.message : "I can't reach the IntelliPrep server right now.";
-  return { reply: reason, speech: reason, actions: [], suggestions: [], follow_ups: [], end_conversation: false, skipped: [] };
-};
-
-export const sendCommand = async (
-  message: string,
-  assistantName: string,
-  currentSubjectId: string | null,
-  history: AssistantTurn[],
-  voice = false,
-): Promise<CommandResult> => {
-  try {
-    return await apiFetch<CommandResult>("/assistant/command", {
-      method: "POST",
-      body: JSON.stringify(await commandBody(message, assistantName, currentSubjectId, history, voice)),
-    });
-  } catch (error) {
-    return failed(error);
-  }
+  return { reply: reason, actions: [], suggestions: [], follow_ups: [], skipped: [], failed: true };
 };
 
 /**
- * Like sendCommand, but the reply is shown as it's written: `onText` gets the reply so far each
+ * Asks Nova. The reply is shown as it's written: `onText` gets the reply so far each
  * time more arrives. Resolves with the full, checked answer (actions, sources...).
  */
 export const streamCommand = async (
@@ -125,7 +104,7 @@ export const streamCommand = async (
   let soFar = '';
   let result: CommandResult | null = null;
   try {
-    const body = await commandBody(message, assistantName, currentSubjectId, history, false);
+    const body = await commandBody(message, assistantName, currentSubjectId, history);
     await apiStream("/assistant/command/stream", body, line => {
       if (line.type === 'delta') {
         soFar += line.text;

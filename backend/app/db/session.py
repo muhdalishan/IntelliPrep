@@ -1,16 +1,64 @@
+import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import uuid4
 
 from fastapi import Depends
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import event, text
+from sqlalchemy.exc import DisconnectionError
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from app.core.config import get_settings
 from app.core.security import CurrentUser, get_current_user
+
+# The database can be far away (Supabase is ~70-160 ms per question from Pakistan), so every
+# avoidable trip to it is avoided: connections stay open, and are only tested after a rest.
+IDLE_SECONDS = 60
+WARM_CONNECTIONS = 4
+
+
+def _test_after_a_rest(engine: AsyncEngine) -> None:
+    """Checks a connection is still alive only if it hasn't been used for a while.
+
+    `pool_pre_ping` does it every time, which adds a trip to the database to every request.
+    """
+
+    @event.listens_for(engine.sync_engine, "checkin")
+    def used(_connection, record) -> None:  # noqa: ANN001
+        record.info["used_at"] = time.monotonic()
+
+    @event.listens_for(engine.sync_engine, "checkout")
+    def test(connection, record, _proxy) -> None:  # noqa: ANN001
+        if time.monotonic() - record.info.get("used_at", time.monotonic()) < IDLE_SECONDS:
+            return
+        try:
+            connection.ping()
+        except Exception as exc:
+            raise DisconnectionError("The connection was closed while idle") from exc
+
+
+def from_json(value: Any) -> Any:
+    """A json column from a plain SQL query, whether or not the driver already read it."""
+    return json.loads(value) if isinstance(value, str) else value
+
+
+async def warm_up(factory: async_sessionmaker[AsyncSession]) -> None:
+    """Opens a few connections before the first student needs them (each takes about a second)."""
+
+    async def open_one() -> None:
+        async with factory() as db:
+            await db.execute(text("select pg_sleep(0.2)"))  # held, so each opens its own
+
+    await asyncio.gather(*(open_one() for _ in range(WARM_CONNECTIONS)), return_exceptions=True)
 
 
 @lru_cache
@@ -29,7 +77,11 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
             "statement_cache_size": 0,
             "prepared_statement_name_func": lambda: f"__ip_{uuid4().hex}__",
         }
-    engine = create_async_engine(url, pool_pre_ping=True, connect_args=connect_args)
+    # One long-running server keeps its connections; short-lived Vercel functions hold fewer each.
+    # Supabase's session pooler allows 15 in total.
+    size = {} if get_settings().vercel else {"pool_size": 10, "max_overflow": 2}
+    engine = create_async_engine(url, connect_args=connect_args, **size)
+    _test_after_a_rest(engine)
     return async_sessionmaker(engine, expire_on_commit=False)
 
 
@@ -39,9 +91,12 @@ async def user_session(
 ) -> AsyncIterator[AsyncSession]:
     """One transaction run as `user`: the `authenticated` role with their JWT claims."""
     async with factory() as session, session.begin():
-        await session.execute(text("SET LOCAL ROLE authenticated"))
+        # Both last until the end of the transaction, and go in one trip.
         await session.execute(
-            text("SELECT set_config('request.jwt.claims', :claims, true)"),
+            text(
+                "SELECT set_config('role', 'authenticated', true), "
+                "set_config('request.jwt.claims', :claims, true)"
+            ),
             {"claims": json.dumps(user.claims)},
         )
         yield session

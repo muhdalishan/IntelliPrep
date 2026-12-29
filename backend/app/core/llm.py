@@ -72,7 +72,7 @@ def _count(response: Any) -> None:
 
 def _model_options(fast: bool = False) -> dict[str, Any]:
     settings = get_settings()
-    # Spoken conversation uses a quicker model so Nova answers in a few seconds.
+    # Small jobs, such as picking the best passages for a question, use a quicker model.
     model = (
         settings.openai_fast_model if fast and settings.openai_fast_model else settings.openai_model
     )
@@ -310,22 +310,3 @@ LECTURE_EXTENSIONS = {
     "audio/ogg": "ogg",
 }
 
-
-async def speak(text: str) -> bytes:
-    """A natural spoken version of a reply, as MP3."""
-    settings = get_settings()
-    try:
-        response = await _client().audio.speech.create(
-            model=settings.openai_speech_model,
-            voice=settings.openai_voice,
-            input=text,
-            instructions="Warm, clear and encouraging, like a friendly tutor. Natural pace.",
-            response_format="mp3",
-        )
-    except openai.RateLimitError as exc:
-        raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
-    except openai.APIError as exc:
-        raise AIUnavailable("The voice service didn't respond.") from exc
-    # Speech isn't billed in tokens; count about one token per four characters for the budget.
-    record_tokens(max(1, len(text) // 4))
-    return response.content

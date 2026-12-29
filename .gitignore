@@ -43,3 +43,7 @@ backend/.localdb/
 # Playwright end-to-end test output
 test-results/
 playwright-report/
+
+# Print files for the stand, not part of the app
+standee/
+standee.zip

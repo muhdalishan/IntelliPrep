@@ -4,6 +4,7 @@ Sign-up, login and token refresh happen in the browser with Supabase Auth; this
 module verifies tokens, serves the caller's profile and deletes accounts.
 """
 
+import asyncio
 from typing import Annotated
 from uuid import UUID
 
@@ -54,6 +55,8 @@ class Allowance(BaseModel):
     used: int
     budget: int
     left: float = Field(description="Share of today's AI allowance still left, 0 to 1")
+    bonus: int = Field(description="Extra tokens for when today's amount runs out")
+    paused: bool
 
 
 @router.get("/ai-allowance")
@@ -62,9 +65,18 @@ async def read_ai_allowance(
     store: Annotated[UsageStore, Depends(get_usage_store)],
 ) -> Allowance:
     """How much of today's AI allowance the caller has used (resets at midnight, Pakistan)."""
-    budget = get_settings().ai_daily_token_budget
-    used = await store.tokens_on(user.id, local_today(None))
-    return Allowance(used=used, budget=budget, left=max(0.0, 1 - used / budget) if budget else 0)
+    plan, used = await asyncio.gather(
+        store.plan(user.id), store.tokens_on(user.id, local_today(None))
+    )
+    total = plan.daily + plan.bonus
+    remaining = 0 if plan.paused else max(0, plan.daily - used) + plan.bonus
+    return Allowance(
+        used=used,
+        budget=plan.daily,
+        left=remaining / total if total else 0,
+        bonus=plan.bonus,
+        paused=plan.paused,
+    )
 
 
 @router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)

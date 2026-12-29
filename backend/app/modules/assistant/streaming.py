@@ -1,6 +1,6 @@
 """Reading one text field out of a JSON answer while the AI is still writing it.
 
-Nova's answer is JSON ({"reply": "...", "speech": "...", "actions": [...], ...}). To show the
+Nova's answer is JSON ({"reply": "...", "actions": [...], ...}). To show the
 reply as it's written, `FieldReader` is fed the JSON text piece by piece and returns the new
 characters of the chosen string field each time, with JSON escapes decoded. Pieces can split
 anywhere, even in the middle of an escape such as \\n or \\u00e9.
