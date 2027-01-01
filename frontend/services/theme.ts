@@ -5,11 +5,13 @@ import { useEffect, useState } from 'react';
 
 export type Theme = 'dark' | 'light';
 const EVENT = 'theme-change';
+// Not the older 'theme', so everyone starts in dark once. index.html and tools/shoot.cjs use it too.
+const KEY = 'theme_choice';
 
-export const currentTheme = (): Theme => (localStorage.getItem('theme') === 'light' ? 'light' : 'dark');
+export const currentTheme = (): Theme => (localStorage.getItem(KEY) === 'light' ? 'light' : 'dark');
 
 export const setTheme = (theme: Theme) => {
-  localStorage.setItem('theme', theme);
+  localStorage.setItem(KEY, theme);
   document.documentElement.classList.toggle('dark', theme === 'dark');
   window.dispatchEvent(new CustomEvent(EVENT));
 };

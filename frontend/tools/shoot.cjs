@@ -25,7 +25,7 @@ const table = Object.entries(routes).map(([key, answer]) => { const [method, p] 
     const tag = `${size}/${theme}`;
     page.on('pageerror', e => problems.add(`${tag} page error: ${e.message}`));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|WebSocket/.test(m.text())) problems.add(`${tag} console: ${m.text().slice(0, 300)}`); });
-    await page.addInitScript(([t, signedOut]) => { localStorage.setItem('theme', t); localStorage.setItem('userName', 'Ali Raza'); if (!signedOut) localStorage.setItem('isAuthenticated', 'true'); }, [theme, args.includes('--signed-out')]);
+    await page.addInitScript(([t, signedOut]) => { localStorage.setItem('theme_choice', t); localStorage.setItem('userName', 'Ali Raza'); if (!signedOut) localStorage.setItem('isAuthenticated', 'true'); }, [theme, args.includes('--signed-out')]);
     await page.route(u => u.pathname.startsWith('/api/'), async r => {
       const req = r.request(), url = new URL(req.url()), p = url.pathname.slice(4);
       for (const row of table) {

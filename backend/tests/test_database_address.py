@@ -4,7 +4,7 @@ from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
 from app.db.local_dev import with_database
-from app.db.session import address_for
+from app.db.session import address_for, connect_args
 
 
 def test_socket_address_keeps_its_folder() -> None:
@@ -43,3 +43,10 @@ def test_vercel_uses_the_pooler_made_for_many_copies() -> None:
     assert address_for(pasted, vercel=False) == pasted
     elsewhere = "postgresql+asyncpg://me:pw@db.example.com:5432/postgres"
     assert address_for(elsewhere, vercel=True) == elsewhere
+
+
+def test_nothing_remembers_statements_on_the_transaction_pooler() -> None:
+    args = connect_args("postgresql+asyncpg://a:b@aws-1.pooler.supabase.com:6543/postgres")
+    assert args["statement_cache_size"] == 0
+    assert args["prepared_statement_cache_size"] == 0
+    assert connect_args("postgresql+asyncpg://a:b@localhost:5432/postgres") == {}

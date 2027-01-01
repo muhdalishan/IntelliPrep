@@ -71,6 +71,20 @@ def address_for(url: str, vercel: bool) -> str:
     return url.replace(".pooler.supabase.com:5432", ".pooler.supabase.com:6543") if vercel else url
 
 
+def connect_args(url: str) -> dict[str, Any]:
+    """Supabase's transaction pooler (port 6543) can't keep prepared statements between
+    transactions, so nothing may remember them: asyncpg and SQLAlchemy each have a cache.
+
+    The session pooler (port 5432) needs nothing special."""
+    if ":6543" not in url:
+        return {}
+    return {
+        "statement_cache_size": 0,
+        "prepared_statement_cache_size": 0,
+        "prepared_statement_name_func": lambda: f"__ip_{uuid4().hex}__",
+    }
+
+
 @lru_cache
 def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
     """Created on first use, so importing the app never connects anywhere."""
@@ -80,18 +94,10 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
 
         url = start_local_database()
     url = address_for(url, get_settings().vercel)
-    connect_args = {}
-    if ":6543" in url:
-        # Supabase's transaction pooler (port 6543) can't keep prepared statements between
-        # transactions. The session pooler (port 5432) needs nothing special.
-        connect_args = {
-            "statement_cache_size": 0,
-            "prepared_statement_name_func": lambda: f"__ip_{uuid4().hex}__",
-        }
     # One long-running server keeps its connections; short-lived Vercel functions hold fewer each.
     # Supabase's session pooler allows 15 in total.
     size = {} if get_settings().vercel else {"pool_size": 10, "max_overflow": 2}
-    engine = create_async_engine(url, connect_args=connect_args, **size)
+    engine = create_async_engine(url, connect_args=connect_args(url), **size)
     _test_after_a_rest(engine)
     return async_sessionmaker(engine, expire_on_commit=False)
 
