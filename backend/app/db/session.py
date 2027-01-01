@@ -62,6 +62,15 @@ async def warm_up(factory: async_sessionmaker[AsyncSession]) -> None:
     await asyncio.gather(*(open_one() for _ in range(WARM_CONNECTIONS)), return_exceptions=True)
 
 
+def address_for(url: str, vercel: bool) -> str:
+    """On Vercel, Supabase's transaction pooler even if the session pooler's address was pasted.
+
+    The session pooler (port 5432) allows 15 connections in total. Vercel runs many copies of the
+    API at once, so some requests would be refused. Both take the same login, on another port.
+    """
+    return url.replace(".pooler.supabase.com:5432", ".pooler.supabase.com:6543") if vercel else url
+
+
 @lru_cache
 def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
     """Created on first use, so importing the app never connects anywhere."""
@@ -70,6 +79,7 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
         from app.db.local_dev import start_local_database
 
         url = start_local_database()
+    url = address_for(url, get_settings().vercel)
     connect_args = {}
     if ":6543" in url:
         # Supabase's transaction pooler (port 6543) can't keep prepared statements between
