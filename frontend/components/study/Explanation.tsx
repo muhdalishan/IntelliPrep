@@ -32,38 +32,43 @@ const Steps: React.FC<{ steps: string[] }> = ({ steps }) => (
 );
 
 /** A photo of a diagram or equation, explained. */
-export const Explanation: React.FC<{ item: SavedExplanation }> = ({ item }) => (
-  <article className="grid grid-cols-[minmax(0,1fr)] gap-9">
-    <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
-      <img src={item.thumbnail} alt={`Photo: ${item.title}`} className="h-44 w-full shrink-0 rounded-card object-cover sm:w-44" />
-      <div className="min-w-0">
-        <h2 className="[overflow-wrap:anywhere]">{item.title}</h2>
-        <p className="mt-2 max-w-[38em]">{item.summary}</p>
-        {item.question && <p className="mt-2 text-muted">You asked: {item.question}</p>}
+export const Explanation: React.FC<{ item: SavedExplanation }> = ({ item }) => {
+  const steps = item.steps ?? [];
+  const equations = item.equations ?? [];
+  const keyTerms = item.key_terms ?? [];
+  return (
+    <article className="grid grid-cols-[minmax(0,1fr)] gap-9">
+      <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
+        <img src={item.thumbnail} alt={`Photo: ${item.title}`} className="h-44 w-full shrink-0 rounded-card object-cover sm:w-44" />
+        <div className="min-w-0">
+          <h2 className="[overflow-wrap:anywhere]">{item.title}</h2>
+          <p className="mt-2 max-w-[38em]">{item.summary}</p>
+          {item.question && <p className="mt-2 text-muted">You asked: {item.question}</p>}
+        </div>
       </div>
-    </div>
 
-    {item.steps.length > 0 && <Steps steps={item.steps} />}
+      {steps.length > 0 && <Steps steps={steps} />}
 
-    {item.equations.length > 0 && (
-      <section>
-        <h3 className="mb-3">Equations</h3>
-        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
-          {item.equations.map((eq, i) => (
-            <li key={i} className="rounded-card bg-field px-5 py-3 text-center">
-              <Formula latex={eq.latex} />
-              <p className="mb-1 text-muted">{eq.meaning}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-    )}
+      {equations.length > 0 && (
+        <section>
+          <h3 className="mb-3">Equations</h3>
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
+            {equations.map((eq, i) => (
+              <li key={i} className="rounded-card bg-field px-5 py-3 text-center">
+                <Formula latex={eq.latex} />
+                <p className="mb-1 text-muted">{eq.meaning}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-    {item.key_terms.length > 0 && (
-      <section>
-        <h3 className="mb-3">Key terms</h3>
-        <div className="flex flex-wrap gap-2">{item.key_terms.map(term => <Badge key={term} className="h-auto min-h-8 whitespace-normal py-1 text-ink">{term}</Badge>)}</div>
-      </section>
-    )}
-  </article>
-);
+      {keyTerms.length > 0 && (
+        <section>
+          <h3 className="mb-3">Key terms</h3>
+          <div className="flex flex-wrap gap-2">{keyTerms.map(term => <Badge key={term} className="h-auto min-h-8 whitespace-normal py-1 text-ink">{term}</Badge>)}</div>
+        </section>
+      )}
+    </article>
+  );
+};

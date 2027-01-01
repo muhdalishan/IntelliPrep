@@ -47,7 +47,9 @@ export const useCards = (subjectId: string, onAccount: boolean, material: Materi
     setCards(all => all.map((c, i) => (i === index ? { ...c, mastered: !c.mastered } : c)));
   };
 
-  return { cards, index, setIndex, earlier, open, busy, version, make, toggleMastered };
+  const removeLocal = (id: string) => setEarlier(all => all.filter(d => d.id !== id));
+
+  return { cards, index, setIndex, earlier, open, busy, version, make, toggleMastered, removeLocal };
 };
 
 export type Cards = ReturnType<typeof useCards>;

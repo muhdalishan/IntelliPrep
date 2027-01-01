@@ -49,14 +49,24 @@ export const Flashcards: React.FC<{
   material: Material;
   cards: Cards;
   onFlagWeak: (card: { front: string; back: string }) => void;
-}> = ({ subjectId, onAccount, material, cards, onFlagWeak }) => {
+  initialDeckId?: string | null;
+  onDeckOpened?: () => void;
+  stacked?: boolean;
+  embedded?: boolean;
+}> = ({ subjectId, onAccount, material, cards, onFlagWeak, initialDeckId = null, onDeckOpened, stacked = false, embedded = false }) => {
   const title = cards.cards.length ? 'Make another deck' : 'Make flashcards';
+  const composer = <Composer embedded={embedded} material={material} title={title} action="Make deck" onMake={cards.make} busy={cards.busy} working={embedded ? undefined : 'Writing your flashcards'} />;
   if (onAccount) return (
-    <AccountFlashcards subjectId={subjectId} refreshKey={cards.version} onFlagWeak={onFlagWeak} onReviewed={logStudyDay}
-      input={<Composer material={material} title={title} action="Make deck" onMake={cards.make} busy={cards.busy} />} />
+    <AccountFlashcards subjectId={subjectId} refreshKey={cards.version} onFlagWeak={onFlagWeak} onReviewed={logStudyDay} initialDeckId={initialDeckId} onDeckOpened={onDeckOpened} stacked={stacked} embedded={embedded} input={composer} />
+  );
+  if (embedded) return (
+    <div className="grid gap-5">
+      {cards.cards.length > 0 && !cards.busy && <DeckView key={cards.cards[0].id} deck={cards} onFlagWeak={onFlagWeak} />}
+      {composer}
+    </div>
   );
   return (
-    <WithEarlier earlier={cards.earlier.length > 0 && <Earlier title="Earlier decks" items={cards.earlier.map(d => ({
+    <WithEarlier stacked={stacked} earlier={cards.earlier.length > 0 && <Earlier title="Earlier decks" items={cards.earlier.map(d => ({
       id: d.id, title: d.title ?? (d.doc.join(', ') || 'Deck'), note: `${d.cardCount} cards, ${d.date}`, action: 'Study', onOpen: d.cards?.length ? () => cards.open(d.cards!) : undefined,
     }))} />}>
       {cards.cards.length > 0 && !cards.busy && <DeckView key={cards.cards[0].id} deck={cards} onFlagWeak={onFlagWeak} />}

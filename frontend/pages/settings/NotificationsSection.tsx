@@ -8,7 +8,6 @@ import { FIELD_ROW, problem, ROWS, SettingsSection, SIDE_ROW } from './SettingsS
 import type { Preferences } from './usePreferences';
 
 const Status: React.FC<{ children: string }> = ({ children }) => <p className="text-muted">{children}</p>;
-const Unavailable = () => <Status>Not available yet</Status>;
 
 export const NotificationsSection: React.FC<{ preferences: Preferences }> = ({ preferences }) => {
   const { prefs, failed, reload } = preferences;
@@ -26,7 +25,7 @@ export const NotificationsSection: React.FC<{ preferences: Preferences }> = ({ p
       </Row>
       {prefs ? <Channels preferences={{ ...preferences, prefs }} onPermission={() => setPermission('granted')} />
         : failed ? (
-          <Row title="Can't reach the server" note="Push, Telegram, SMS, email and quiet hours will show here once it answers">
+          <Row title="Can't reach the server" note="Quiet hours and other ways to reach you will show here once it answers">
             <Button variant="secondary" onClick={reload}>Try again</Button>
           </Row>
         ) : (
@@ -41,6 +40,7 @@ type Loaded = Preferences & { prefs: NonNullable<Preferences['prefs']> };
 const Channels: React.FC<{ preferences: Loaded; onPermission: () => void }> = ({ preferences, onPermission }) => {
   const { prefs, save } = preferences;
 
+  const showTelegram = prefs.telegram_linked || prefs.channels_available.includes('telegram');
   const canConnect = !prefs.telegram_linked && prefs.channels_available.includes('telegram');
 
   const setWeeklyEmail = async (on: boolean) => {
@@ -62,15 +62,18 @@ const Channels: React.FC<{ preferences: Loaded; onPermission: () => void }> = ({
   return (
     <>
       <PushRow preferences={preferences} onPermission={onPermission} />
-      <Row className={canConnect ? undefined : SIDE_ROW} title="Telegram reminders" note="Sent to your Telegram, even when IntelliPrep is closed">
-        {prefs.telegram_linked ? <Badge>Connected</Badge>
-          : canConnect ? <Button variant="secondary" onClick={connectTelegram}>Connect Telegram</Button>
-          : <Unavailable />}
-      </Row>
+      {showTelegram && (
+        <Row className={canConnect ? undefined : SIDE_ROW} title="Telegram reminders" note="Sent to your Telegram, even when IntelliPrep is closed">
+          {prefs.telegram_linked ? <Badge>Connected</Badge>
+            : <Button variant="secondary" onClick={connectTelegram}>Connect Telegram</Button>}
+        </Row>
+      )}
       <PhoneRow preferences={preferences} />
-      <Row className={SIDE_ROW} title="Weekly progress email" note="A short summary of your week, on Sunday evenings">
-        {prefs.weekly_email_available ? <Switch label="Weekly email" checked={prefs.weekly_email} onChange={setWeeklyEmail} /> : <Unavailable />}
-      </Row>
+      {prefs.weekly_email_available && (
+        <Row className={SIDE_ROW} title="Weekly progress email" note="A short summary of your week, on Sunday evenings">
+          <Switch label="Weekly email" checked={prefs.weekly_email} onChange={setWeeklyEmail} />
+        </Row>
+      )}
       <QuietHours prefs={prefs} save={save} />
     </>
   );
@@ -103,10 +106,11 @@ const PushRow: React.FC<{ preferences: Loaded; onPermission: () => void }> = ({ 
     }
   };
 
+  if (!prefs.push_public_key) return null;
+
   return (
     <Row className={SIDE_ROW} title="Browser push" note="On this device, even when IntelliPrep is closed">
-      {!prefs.push_public_key ? <Unavailable />
-        : !pushSupported() ? <Status>Not supported here</Status>
+      {!pushSupported() ? <Status>Not supported here</Status>
         : <Switch label="Browser push" checked={on} disabled={busy} onChange={toggle} />}
     </Row>
   );
@@ -124,7 +128,7 @@ const PhoneRow: React.FC<{ preferences: Loaded }> = ({ preferences: { prefs, sav
     notify(updated.phone ? 'Phone number saved' : 'Phone number removed', 'success');
   };
 
-  if (!available) return <Row className={SIDE_ROW} title="SMS and WhatsApp" note="Reminders to your phone number"><Unavailable /></Row>;
+  if (!available) return null;
   return (
     <Row className={FIELD_ROW} title={<label htmlFor="settings-phone">Phone for SMS and WhatsApp</label>} note="With the country code">
       <form onSubmit={submit} className="flex w-full gap-2">

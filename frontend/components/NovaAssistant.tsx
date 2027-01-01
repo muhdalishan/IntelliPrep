@@ -49,10 +49,10 @@ export const NovaAssistant: React.FC = () => {
         ref={panel} tabIndex={-1}
         aria-label={`${name}, your study assistant`} inert={!isOpen}
         onKeyDown={e => { if (e.key === 'Escape') setIsOpen(false); }}
-        className={cn('ip-nova overflow-hidden outline-none bg-panel max-lg:fixed max-lg:inset-0 max-lg:z-50 lg:sticky lg:top-0 lg:h-dvh lg:shrink-0', isOpen ? (wide ? 'lg:w-[620px]' : 'lg:w-[440px]') : 'max-lg:translate-x-full lg:w-0', !isOpen && !present && 'invisible')}
+        className={cn('ip-nova overflow-hidden outline-none bg-panel max-lg:fixed max-lg:inset-0 max-lg:z-50 lg:sticky lg:top-0 lg:h-dvh lg:shrink-0', isOpen ? (wide ? 'lg:w-[min(620px,42vw)] xl:w-[620px]' : 'lg:w-[min(440px,42vw)] xl:w-[440px]') : 'max-lg:translate-x-full lg:w-0', !isOpen && !present && 'invisible')}
       >
         {(isOpen || present) && (
-          <div className={cn('flex h-full w-full flex-col', wide ? 'lg:w-[620px]' : 'lg:w-[440px]')}>
+          <div className={cn('flex h-full w-full flex-col', wide ? 'lg:w-[min(620px,42vw)] xl:w-[620px]' : 'lg:w-[min(440px,42vw)] xl:w-[440px]')}>
             <header className="flex h-[92px] shrink-0 items-center gap-3 pl-5 pr-4">
               <Owl pose={pose ?? 'idle'} className="h-14" />
               <div className="min-w-0 flex-1">

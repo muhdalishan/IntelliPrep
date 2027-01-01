@@ -84,13 +84,19 @@ export const deleteDocument = (documentId: string) =>
  * Answers a question only from indexed notes, with page citations: one subject's, or every
  * subject's when `subjectId` is null. Earlier exchanges make follow-up questions work.
  */
-export const askNotes = (subjectId: string | null, question: string, history: NotesExchange[] = []) =>
+export const askNotes = (
+  subjectId: string | null,
+  question: string,
+  history: NotesExchange[] = [],
+  documentIds?: string[],
+) =>
   apiFetch<NotesAnswer>("/rag/query", {
     method: "POST",
     body: JSON.stringify({
       subject_id: subjectId,
       question,
       history: history.slice(-6).map(e => ({ question: e.question.slice(0, 1000), answer: e.answer.slice(0, 6000) })),
+      ...(subjectId !== null && documentIds !== undefined ? { document_ids: documentIds } : {}),
     }),
   });
 

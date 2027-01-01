@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button, ProgressBar } from '../UIComponents';
 import { notify } from '../Feedback';
 import { askNova } from './ResultHead';
@@ -9,11 +10,13 @@ export const planTitle = (topic: string) => `Revise: ${topic}`;
 
 /** A predicted topic: how likely it is, the past questions behind it, and what to do about it. */
 export const LikelyTopic: React.FC<{ subjectId: string; topic: RankedTopic; planned: boolean; onPlanned: (title: string) => void }> = ({ subjectId, topic, planned, onPlanned }) => {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [questions, setQuestions] = useState<RankedTopic['example_questions'] | null>(null);
   const [adding, setAdding] = useState(false);
   const shown = open && questions ? questions : topic.example_questions;
   const percent = Math.round(topic.confidence * 100);
+  const studio = (tool: 'quiz' | 'flashcards' | 'summary') => navigate(`/subject/${subjectId}?pane=studio&tool=${tool}&focus=${encodeURIComponent(topic.topic_name)}`);
 
   const toggle = async () => {
     const next = !open;
@@ -60,6 +63,9 @@ export const LikelyTopic: React.FC<{ subjectId: string; topic: RankedTopic; plan
         </ul>
       )}
       <div className="mt-5 flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={() => studio('quiz')}>Practice quiz</Button>
+        <Button variant="secondary" size="sm" onClick={() => studio('flashcards')}>Flashcards</Button>
+        <Button variant="secondary" size="sm" onClick={() => studio('summary')}>Summary</Button>
         <Button variant="secondary" size="sm" onClick={() => askNova(`My exam will likely ask about "${topic.topic_name}". Explain it clearly, then give me one past-paper style question to try.`)}>Ask Nova</Button>
         <Button variant="secondary" size="sm" isLoading={adding} disabled={planned} onClick={addToPlan}>{planned ? 'In your plan' : 'Add to plan'}</Button>
         <Button variant="ghost" size="sm" aria-expanded={open} onClick={toggle}>{open ? 'Show fewer' : 'Show all questions'}</Button>

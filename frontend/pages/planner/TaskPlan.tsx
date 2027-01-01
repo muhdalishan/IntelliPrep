@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Card, EmptyState, Input, Select, TabBar } from '../../components/UIComponents';
 import { KanbanBoard } from '../../components/WorkspaceTools';
 import { useOwlSays } from '../../hooks/useOwlSays';
@@ -7,25 +7,38 @@ import { KanbanTask } from '../../types';
 import { PlannerTask, usePlannerTasks } from './usePlannerTasks';
 import { count, inDays } from './words';
 
-export const TaskPlan: React.FC<{ plan: ReturnType<typeof usePlannerTasks>; view: 'list' | 'board' }> = ({ plan, view }) => {
+export const TaskPlan: React.FC<{
+  plan: ReturnType<typeof usePlannerTasks>;
+  view: 'list' | 'board';
+  onViewChange: (view: 'list' | 'board') => void;
+  subjectFilter?: string | null;
+  onSubjectChange?: (id: string) => void;
+}> = ({ plan, view, onViewChange, subjectFilter, onSubjectChange }) => {
   const { subjects, tasks, failed, add, update, retry } = plan;
   const { byId: progress } = useSubjectProgress();
-  const [picked, setFilter] = useState('all');
+  const [picked, setFilter] = useState(subjectFilter || 'all');
+  useEffect(() => {
+    setFilter(subjectFilter || 'all');
+  }, [subjectFilter]);
   const [title, setTitle] = useState('');
-  const [chosenTarget, setTarget] = useState('');
+  const [chosenTarget, setTarget] = useState(subjectFilter || '');
   const names = useMemo(() => new Map(subjects.map(s => [s.id, s.name])), [subjects]);
   const filter = names.has(picked) ? picked : 'all';
   const target = names.has(chosenTarget) ? chosenTarget : subjects[0].id;
   const shown = filter === 'all' ? tasks : tasks.filter(t => t.subjectId === filter);
 
-  const choose = (id: string) => { setFilter(id); if (id !== 'all') setTarget(id); };
+  const choose = (id: string) => {
+    setFilter(id);
+    if (id !== 'all') setTarget(id);
+    onSubjectChange?.(id);
+  };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = title.trim();
     if (!text) return;
     setTitle('');
     if (!await add(target, text)) { setTitle(text); return; }
-    if (filter !== 'all' && filter !== target) setFilter('all'); // or the new task would be hidden
+    if (filter !== 'all' && filter !== target) choose('all'); // or the new task would be hidden
   };
 
   const soonest = subjects
@@ -41,8 +54,14 @@ export const TaskPlan: React.FC<{ plan: ReturnType<typeof usePlannerTasks>; view
   const tag = (task: KanbanTask) => {
     if (filter !== 'all') return null;
     const { subjectId } = task as PlannerTask;
+    const name = names.get(subjectId) ?? '';
     const days = progress[subjectId]?.daysLeft ?? -1;
-    return <span className="mb-0.5 flex text-[15px] text-muted"><span className="truncate">{names.get(subjectId)}</span>{days >= 0 && <span className="shrink-0">, {inDays(days)}</span>}</span>;
+    return (
+      <span className="mb-1 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[14px] leading-snug text-muted" title={name}>
+        <span className="min-w-0 break-words">{name}</span>
+        {days >= 0 && <span className="shrink-0 whitespace-nowrap opacity-80">· {inDays(days)}</span>}
+      </span>
+    );
   };
 
   const tabs = [
@@ -59,7 +78,10 @@ export const TaskPlan: React.FC<{ plan: ReturnType<typeof usePlannerTasks>; view
         </Select>
         <Button type="submit" disabled={!title.trim()}>Add</Button>
       </form>
-      <TabBar size="sm" label="Filter by subject" className="mb-5" value={filter} onChange={choose} items={tabs} />
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <TabBar size="sm" label="Filter by subject" value={filter} onChange={choose} items={tabs} />
+        <TabBar size="sm" label="Task view" value={view} onChange={onViewChange} items={[{ id: 'list', label: 'List' }, { id: 'board', label: 'Columns' }]} />
+      </div>
       {failed && tasks.length > 0 && (
         <div role="alert" className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2"><p className="text-danger">Couldn't get the latest tasks</p><Button size="sm" variant="secondary" onClick={retry}>Try again</Button></div>
       )}

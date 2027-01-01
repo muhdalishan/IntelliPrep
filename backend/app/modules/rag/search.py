@@ -31,6 +31,7 @@ _HYBRID = text(
                order by embedding operator(extensions.<=>) cast(:qvec as extensions.vector)) as r
       from document_chunks
       where (cast(:sid as uuid) is null or subject_id = cast(:sid as uuid))
+        and (cast(:dids as uuid[]) is null or document_id = any(cast(:dids as uuid[])))
         and embedding is not null
       order by embedding operator(extensions.<=>) cast(:qvec as extensions.vector)
       limit :candidates
@@ -41,7 +42,9 @@ _HYBRID = text(
       -- close together: requiring all of them found nothing for most natural questions.
       from document_chunks c,
            cast(replace(cast(plainto_tsquery('english', :question) as text), '&', '|') as tsquery) q
-      where (cast(:sid as uuid) is null or c.subject_id = cast(:sid as uuid)) and c.content_tsv @@ q
+      where (cast(:sid as uuid) is null or c.subject_id = cast(:sid as uuid))
+        and (cast(:dids as uuid[]) is null or c.document_id = any(cast(:dids as uuid[])))
+        and c.content_tsv @@ q
       order by ts_rank_cd(c.content_tsv, q) desc
       limit :candidates
     )
@@ -74,13 +77,24 @@ class Passage:
 
 
 async def hybrid_search(
-    db: AsyncSession, subject_id: UUID | None, question: str, vector: list[float], k: int
+    db: AsyncSession,
+    subject_id: UUID | None,
+    question: str,
+    vector: list[float],
+    k: int,
+    document_ids: list[UUID] | None = None,
 ) -> list[Passage]:
-    """The best k passages; `subject_id=None` searches all of the student's subjects."""
+    """The best k passages; `subject_id=None` searches all of the student's subjects.
+
+    `document_ids=None` searches every document in scope; an empty list matches nothing.
+    """
+    if document_ids is not None and len(document_ids) == 0:
+        return []
     rows = await db.execute(
         _HYBRID,
         {
             "sid": subject_id,
+            "dids": document_ids,
             "question": question,
             "qvec": llm.as_vector(vector),
             "candidates": CANDIDATES,

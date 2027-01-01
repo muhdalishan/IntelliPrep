@@ -53,7 +53,9 @@ export const useSummaries = (subjectId: string, onAccount: boolean, material: Ma
     else await make({ picked: [], topic });
   };
 
-  return { reading, open: setReading, close: () => setReading(null), busy, version, earlier, make, openTopic };
+  const removeLocal = (id: string) => setEarlier(all => all.filter(s => s.id !== id));
+
+  return { reading, open: setReading, close: () => setReading(null), busy, version, earlier, make, openTopic, removeLocal };
 };
 
 export type SummariesState = ReturnType<typeof useSummaries>;

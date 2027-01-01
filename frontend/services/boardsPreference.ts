@@ -7,7 +7,25 @@ const KEY = 'show_boards';
 const EVENT = 'boards-preference-changed';
 
 let inAGroup: Promise<boolean> | null = null;
-const belongsToAGroup = () => (inAGroup ??= listGroups().then(groups => groups.length > 0).catch(() => true));
+let cachedOwner: string | null = null;
+
+const currentOwner = () => localStorage.getItem('ip_owner') ?? localStorage.getItem('userEmail') ?? '';
+
+/** Invalidates the cached group-membership check (call after joining/leaving a group or switching user). */
+export const resetBoardsMembershipCache = () => {
+  inAGroup = null;
+  cachedOwner = null;
+  window.dispatchEvent(new Event(EVENT));
+};
+
+const belongsToAGroup = () => {
+  const owner = currentOwner();
+  if (owner !== cachedOwner) {
+    cachedOwner = owner;
+    inAGroup = null;
+  }
+  return (inAGroup ??= listGroups().then(groups => groups.length > 0).catch(() => true));
+};
 
 /** The student's own choice, or null if they haven't made one. */
 export const boardsChoice = (): boolean | null => {

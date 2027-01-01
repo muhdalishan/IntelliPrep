@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Button, Card, EmptyState, Field, IconButton, Input, Row, SectionHead, Select } from './UIComponents';
 import { notify } from './Feedback';
@@ -28,6 +28,8 @@ export const RemindersPanel: React.FC<{ subjectKey?: string; subjectName?: strin
   const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const migratingRef = useRef(false);
+  const migratedKeysRef = useRef(new Set<string>());
 
   const refresh = useCallback(async () => {
     try {
@@ -42,19 +44,41 @@ export const RemindersPanel: React.FC<{ subjectKey?: string; subjectName?: strin
 
   // Reminders made in this browser before they moved to the server are moved over once.
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       try {
-        setPrefs(await getPreferences());
-        const local = !subjectKey ? [] : loadItems('reminders', subjectKey).filter(r => !r.fired && r.date.includes('T') && new Date(r.date).getTime() > Date.now());
-        for (const r of local) {
-          await createReminder({ message: r.message, when: r.date, subjectKey, subjectName });
+        const nextPrefs = await getPreferences();
+        if (cancelled) return;
+        setPrefs(nextPrefs);
+        if (subjectKey && !migratingRef.current && !migratedKeysRef.current.has(subjectKey)) {
+          const local = loadItems('reminders', subjectKey).filter(r => !r.fired && r.date.includes('T') && new Date(r.date).getTime() > Date.now());
+          if (local.length) {
+            migratingRef.current = true;
+            migratedKeysRef.current.add(subjectKey);
+            try {
+              const remaining = [...loadItems('reminders', subjectKey)];
+              for (const r of local) {
+                await createReminder({ message: r.message, when: r.date, subjectKey, subjectName });
+                const idx = remaining.findIndex(item => item.id === r.id);
+                if (idx >= 0) {
+                  remaining.splice(idx, 1);
+                  saveItems('reminders', subjectKey, remaining);
+                }
+              }
+            } catch (error) {
+              migratedKeysRef.current.delete(subjectKey);
+              throw error;
+            } finally {
+              migratingRef.current = false;
+            }
+          }
         }
-        if (local.length && subjectKey) saveItems('reminders', subjectKey, []);
       } catch {
-        setOffline(true);
+        if (!cancelled) setOffline(true);
       }
-      refresh();
+      if (!cancelled) refresh();
     })();
+    return () => { cancelled = true; };
   }, [subjectKey, subjectName, refresh]);
 
   // Nova sets reminders too; show them as soon as it does.
@@ -98,8 +122,8 @@ export const RemindersPanel: React.FC<{ subjectKey?: string; subjectName?: strin
   };
 
   const available = prefs?.channels_available ?? ['app'];
+  const configuredChannels = ALL_CHANNELS.filter(c => available.includes(c));
   const channelState = (c: ReminderChannel) => {
-    if (!available.includes(c)) return 'not available yet';
     if (c === 'telegram' && !prefs?.telegram_linked) return 'connect it in Settings';
     if (c === 'push' && !prefs?.push_devices) return 'turn it on in Settings';
     if ((c === 'sms' || c === 'whatsapp') && !prefs?.phone) return 'add your phone in Settings';
@@ -132,9 +156,9 @@ export const RemindersPanel: React.FC<{ subjectKey?: string; subjectName?: strin
             <Select name="subject" className="w-full"><option value="">Not about one subject</option>{subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
           </Field>}
           <Field label="When"><Input id="rem-when" name="dueDate" type="datetime-local" required /></Field>
-          <Field label="How" hint="In the app needs IntelliPrep open, the others arrive even when it's closed">
+          <Field label="How" hint={configuredChannels.length > 1 ? "In the app needs IntelliPrep open, the others arrive even when it's closed" : 'Delivered in the app while IntelliPrep is open'}>
             <Select id="rem-channel" name="channel" className="w-full">
-              {ALL_CHANNELS.map(c => {
+              {configuredChannels.map(c => {
                 const why = channelState(c);
                 return <option key={c} value={c} disabled={!!why}>{CHANNEL_LABEL[c]}{why ? ` (${why})` : ''}</option>;
               })}

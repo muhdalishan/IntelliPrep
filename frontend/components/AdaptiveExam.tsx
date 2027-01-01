@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Check, X } from 'lucide-react';
 import { Button, Card, cn, EmptyState, ProgressBar, Working } from './UIComponents';
 import { notify } from './Feedback';
@@ -39,6 +40,7 @@ export const AdaptiveExam: React.FC<{
   onFinished: () => void;
   onExit: () => void;
 }> = ({ material, weakTopics, onMissed, onFinished, onExit }) => {
+  const navigate = useNavigate();
   const [history, setHistory] = useState<AdaptiveAnswer[]>([]);
   const [asked, setAsked] = useState<string[]>([]);
   const [current, setCurrent] = useState<AdaptiveQuestion | null>(null);
@@ -117,6 +119,10 @@ export const AdaptiveExam: React.FC<{
 
   if (summary) {
     const weakest = summary.topics.find(t => t.correct < t.total);
+    const openStudio = (tool: 'flashcards' | 'summary' | 'quiz', topic: string) => {
+      if (!material.subjectId) return;
+      navigate(`/subject/${material.subjectId}?pane=studio&tool=${tool}&focus=${encodeURIComponent(topic)}`);
+    };
     return (
       <Card>
         <div ref={top} />
@@ -126,7 +132,9 @@ export const AdaptiveExam: React.FC<{
           next={weakest ? `Go over ${weakest.topic} next` : 'All right. Move on to a new topic'}
           actions={weakest ? (
             <>
-              <Button onClick={() => askNova(`I got ${weakest.correct} of ${weakest.total} right on ${weakest.topic} in an adaptive quiz. Explain it simply, then ask me one question to check I understand.`)}>Go over it with Nova</Button>
+              {material.subjectId && <Button onClick={() => openStudio('flashcards', weakest.topic)}>Review flashcards</Button>}
+              {material.subjectId && <Button variant="secondary" onClick={() => openStudio('summary', weakest.topic)}>Summary</Button>}
+              <Button variant={material.subjectId ? 'secondary' : 'primary'} onClick={() => askNova(`I got ${weakest.correct} of ${weakest.total} right on ${weakest.topic} in an adaptive mock exam. Explain it simply, then ask me one question to check I understand.`)}>Ask Nova</Button>
               <Button variant="secondary" onClick={onExit}>Done</Button>
             </>
           ) : <Button onClick={onExit}>Done</Button>}
@@ -138,9 +146,14 @@ export const AdaptiveExam: React.FC<{
         <ul>
           {summary.topics.map(t => (
             <li key={t.topic} className="border-t border-line py-4 first:border-0">
-              <div className="mb-2.5 flex items-baseline justify-between gap-4">
+              <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-3">
                 <h3 className="min-w-0 [overflow-wrap:anywhere]">{t.topic}</h3>
-                <span className="shrink-0 tabular-nums">{t.correct}/{t.total}</span>
+                <div className="flex items-center gap-2">
+                  {material.subjectId && t.correct < t.total && (
+                    <Button size="sm" variant="ghost" onClick={() => openStudio('quiz', t.topic)}>Practice quiz</Button>
+                  )}
+                  <span className="shrink-0 tabular-nums">{t.correct}/{t.total}</span>
+                </div>
               </div>
               <ProgressBar value={(t.correct / t.total) * 100} label={`${t.topic}: ${t.correct} of ${t.total} right`} />
             </li>

@@ -17,9 +17,9 @@ export const Earlier: React.FC<{ title: string; items: EarlierItem[] }> = ({ tit
   </Card>
 ) : null;
 
-/** What the student works on, with what they made before beside it. */
-export const WithEarlier: React.FC<{ children: React.ReactNode; earlier?: React.ReactNode }> = ({ children, earlier }) => (
-  <div className={earlier ? 'grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)]' : undefined}>
+/** What the student works on, with what they made before beside it (or stacked inside a narrow pane). */
+export const WithEarlier: React.FC<{ children: React.ReactNode; earlier?: React.ReactNode; stacked?: boolean }> = ({ children, earlier, stacked = false }) => (
+  <div className={earlier && !stacked ? 'grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)]' : 'grid items-start gap-5'}>
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{children}</div>
     {earlier && <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">{earlier}</div>}
   </div>

@@ -129,24 +129,4 @@ export const generateGuessPaper = async (subjectName: string, materials?: string
   }
 };
 
-export interface ChatMessage {
-  role: 'user' | 'model';
-  text: string;
-}
 
-export const chatWithAssistant = async (subjectNameOrContext: string, history: ChatMessage[], message: string): Promise<string> => {
-  // Callers pass the subject being studied, or "General study" outside a subject.
-  const subject = subjectNameOrContext && subjectNameOrContext !== "General study" ? subjectNameOrContext.slice(0, 120) : undefined;
-  // The latest message is sent separately; history excludes it.
-  const previous = history.length && history[history.length - 1].text === message ? history.slice(0, -1) : history;
-  try {
-    const { reply } = await apiFetch<{ reply: string }>("/tutor/chat", {
-      method: "POST",
-      body: JSON.stringify({ message, history: previous.slice(-20), subject }),
-    });
-    return reply;
-  } catch (error) {
-    console.error("Tutor failed:", error);
-    return `Sorry, I couldn't answer that. ${errorMessage(error)}`;
-  }
-};

@@ -137,7 +137,8 @@ export const StudyCanvas: React.FC<{
         {empty && (
           <div className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 text-center">
             <p className="text-[22px] font-medium">Nothing on this board yet</p>
-            <p className="mx-auto mt-1 max-w-[34em] [text-wrap:balance]">Double-click for a sticky note, pick a tool, or drop in a picture</p>
+            <p className="mx-auto mt-1 max-w-[34em] [text-wrap:balance] sm:hidden">Tap the sticky note tool or add a picture to start</p>
+            <p className="mx-auto mt-1 hidden max-w-[34em] [text-wrap:balance] sm:block">Double-click for a sticky note, pick a tool, or drop in a picture</p>
           </div>
         )}
         {doc.state === 'loading' && <div className="pointer-events-none absolute inset-0 grid place-items-center"><Spinner className="h-7 w-7" /></div>}
@@ -148,7 +149,7 @@ export const StudyCanvas: React.FC<{
           <MainTools tool={tool} onTool={pickTool} shape={prefs.shape} onPictures={pickPictures} canUndo={editor.canUndo} canRedo={editor.canRedo} onUndo={editor.undo} onRedo={editor.redo}
             onFit={() => camera.fit(items)} expanded={expanded} onExpand={() => setExpanded(!expanded)} />
           <ZoomTools zoom={cam.z} onZoom={camera.zoomBy} onReset={camera.zoomReset} onFit={() => camera.fit(items)} className="hidden shrink-0 sm:absolute sm:bottom-0 sm:left-0 sm:flex [@container_(min-width:64rem)]:static" />
-          <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:absolute max-sm:bottom-0 max-sm:left-0">
+          <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:fixed max-sm:bottom-[calc(4.75rem+var(--dock,0px)+env(safe-area-inset-bottom))] max-sm:left-4 max-sm:z-20">
             {!failed && status}
             <ToolTube className="hidden shrink-0 sm:flex"><FullScreenButton on={expanded} onToggle={() => setExpanded(!expanded)} /></ToolTube>
           </div>

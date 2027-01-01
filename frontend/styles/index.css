@@ -57,7 +57,7 @@
 /* Opening Nova pushes the page left, and on narrower computers the sidebar out of the way. */
 .ip-nova { transition: width .38s cubic-bezier(.22,1,.36,1), transform .38s cubic-bezier(.22,1,.36,1); }
 .ip-side { transition: margin-left .38s cubic-bezier(.22,1,.36,1), visibility .38s; }
-@media (min-width: 1024px) and (max-width: 1679px) { html[data-nova] .ip-side { margin-left: -272px; visibility: hidden; } }
+@media (min-width: 1024px) and (max-width: 1679px) { html[data-nova] .ip-side:not([data-drawer]) { margin-left: -272px; visibility: hidden; } }
 
 /* The owl: blinks now and then, waves hello, and moves a hand while it talks. */
 .owl svg { display: block; width: 100%; height: 100%; overflow: visible; }

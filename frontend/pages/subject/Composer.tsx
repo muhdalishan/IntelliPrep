@@ -31,7 +31,11 @@ const NotePicker: React.FC<{ material: Material }> = ({ material }) => {
   );
 };
 
-/** Choose or upload notes, or type a topic; then the button that makes something from them. */
+/**
+ * Choose or upload notes, or type a topic; then the button that makes something from them.
+ * When `embedded` is true (inside SubjectWorkspace's Center pane), renders flat without Card
+ * padding and reuses the checked Sources selection without duplicating the NotePicker grid.
+ */
 export const Composer: React.FC<{
   material: Material;
   title: string;
@@ -39,15 +43,45 @@ export const Composer: React.FC<{
   action: string;
   onMake: () => void;
   busy: boolean;
-  /** Said while the AI works. Without it the button just shows it is busy. */
   working?: string;
-  /** A second button beside the main one. */
   aside?: React.ReactNode;
+  embedded?: boolean;
   children?: React.ReactNode;
-}> = ({ material, title, note, action, onMake, busy, working, aside, children }) => {
+}> = ({ material, title, note, action, onMake, busy, working, aside, embedded = false, children }) => {
   const { choices, picked, topic, ready, loading } = material;
-  if (busy && working) return <Card><Working title={working} note="This can take up to a minute" /></Card>;
-  const using = [picked.length && `${picked.length} note${picked.length === 1 ? '' : 's'}`, topic.trim() && 'your topic'].filter(Boolean).join(' and ');
+  if (busy && working) {
+    const work = <Working title={working} note="This can take up to a minute" className={embedded ? 'py-6 [&_div]:h-20' : undefined} />;
+    return embedded ? work : <Card>{work}</Card>;
+  }
+  const using = [picked.length && `${picked.length} source${picked.length === 1 ? '' : 's'}`, topic.trim() && 'your topic'].filter(Boolean).join(' and ');
+
+  if (embedded) {
+    return (
+      <form onSubmit={e => { e.preventDefault(); if (ready) onMake(); }} className="grid gap-3.5">
+        <div>
+          <h2 className="text-[20px] leading-tight">{title}</h2>
+          {note && <p className="mt-1 text-[14px] text-muted">{note}</p>}
+        </div>
+        {children}
+        <p className="rounded-item bg-field px-3 py-2 text-[13px] text-muted">
+          {picked.length
+            ? `Using ${picked.length} checked source${picked.length === 1 ? '' : 's'} from Sources`
+            : choices.length
+              ? 'No sources checked — check sources on the left or enter a topic below'
+              : 'Add notes in Sources or enter a topic below'}
+        </p>
+        <Field label={picked.length ? 'Focus on one topic (optional)' : 'Or type a topic'}>
+          <Input value={topic} onChange={e => material.setTopic(e.target.value)} maxLength={500} placeholder="For example, deadlocks" className="h-11 text-[15px]" />
+        </Field>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Button type="submit" isLoading={busy || loading} disabled={!ready} className="max-sm:w-full">{action}</Button>
+          {aside}
+          <p className="text-[13px] text-muted" role="status">{using ? `Using ${using}` : 'Pick a source or topic first'}</p>
+        </div>
+      </form>
+    );
+  }
+
   return (
     <Card>
       <form onSubmit={e => { e.preventDefault(); if (ready) onMake(); }}>
@@ -61,7 +95,6 @@ export const Composer: React.FC<{
           <Input value={topic} onChange={e => material.setTopic(e.target.value)} maxLength={500} placeholder="For example, deadlocks" />
         </Field>
       </div>
-        {/* Once something is chosen the button stays in sight, clear of the section bar. */}
         <div className={cn('mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 bg-panel py-3', ready && 'sticky bottom-[5.5rem] z-10 lg:bottom-24')}>
           <Button type="submit" size="lg" isLoading={busy || loading} disabled={!ready} className="max-sm:w-full">{action}</Button>
           {aside}

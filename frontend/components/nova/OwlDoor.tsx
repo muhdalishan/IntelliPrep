@@ -156,10 +156,14 @@ export const OwlDoor: React.FC<{ name: string; hint: string; pose?: OwlPose; foc
   return (
     <div className="max-lg:[[data-answering]_&]:hidden pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom)+var(--dock,0px))] right-0 z-40 h-[84px] w-[150px] text-ink lg:bottom-6 lg:h-[128px] lg:w-[230px]">
       {saying && place === 'out' && !held && (
-        <div className="animate-in pointer-events-auto absolute bottom-full right-6 mb-3 hidden w-max max-w-[290px] rounded-[24px] bg-panel p-4 pl-5 shadow-[0_8px_28px_rgba(0,0,0,.22)] ring-2 ring-here lg:block" onPointerEnter={stay} onPointerLeave={() => comeOut(3000)}>
-          <p className="pr-8">{saying.text}</p>
-          <button type="button" onClick={hush} aria-label="Dismiss" className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full text-muted hover:bg-field hover:text-ink"><X className="h-[18px] w-[18px]" /></button>
-          {saying.action && <button type="button" onClick={() => { hush(); saying.action?.run(); }} className="mt-3 h-10 rounded-full bg-btn px-4 text-[16px] font-medium text-btntext hover:opacity-90">{saying.action.label}</button>}
+        <div
+          className="animate-in pointer-events-auto absolute bottom-2 right-[130px] hidden w-[260px] rounded-[22px] bg-panel p-3.5 pl-4 text-[15px] leading-snug shadow-[0_8px_28px_rgba(0,0,0,.22)] ring-2 ring-here lg:block [@media(max-height:700px)]:w-[240px] [@media(max-height:700px)]:p-3"
+          onPointerEnter={stay}
+          onPointerLeave={() => comeOut(3000)}
+        >
+          <p className="pr-7">{saying.text}</p>
+          <button type="button" onClick={hush} aria-label="Dismiss" className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full text-muted hover:bg-field hover:text-ink"><X className="h-[16px] w-[16px]" /></button>
+          {saying.action && <button type="button" onClick={() => { hush(); saying.action?.run(); }} className="mt-2.5 h-9 rounded-full bg-btn px-3.5 text-[15px] font-medium text-btntext hover:opacity-90">{saying.action.label}</button>}
         </div>
       )}
       {/* The door, only while the owl arrives. Inside is the page colour, so the owl reads against it. */}

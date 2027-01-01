@@ -59,19 +59,24 @@ export interface Reminder {
 }
 
 
-export type TabType = 
-  | 'overview' 
-  | 'upload' 
+/** Subject workspace tabs. Legacy ids remain so old URLs and redirects stay type-safe. */
+export type TabType =
+  | 'overview'
+  | 'upload'
   | 'mindmap'
-  | 'summary' 
+  | 'summary'
   | 'diagrams'
-  | 'flashcards' 
-  | 'quiz' 
-  | 'kanban' 
-  | 'moodboard' 
-  | 'exam' 
+  | 'flashcards'
+  | 'quiz'
+  | 'kanban'
+  | 'moodboard'
+  | 'exam'
   | 'reminders'
   | 'guess-engine'
   | 'weak-topics'
+  /** @deprecated Redirects to /groups */
   | 'studyroom'
+  /** @deprecated Rendered inline in exam headers/overview */
   | 'timetable';
+
+export type ExamTab = 'mock' | 'papers' | 'predictions';

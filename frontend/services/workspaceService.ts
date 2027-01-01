@@ -78,8 +78,17 @@ export const listAllTasks = async (): Promise<(KanbanTask & { subjectId: string 
 export const listTasks = async (subjectId: string): Promise<KanbanTask[]> =>
   (await apiFetch<RemoteTask[]>(`/workspace/subjects/${subjectId}/tasks`)).map(t => ({ id: t.id, title: t.title, status: t.status }));
 
+/** Maps legacy local task statuses ('doing'/'done') to the backend enum so migrations never 422. */
+const normalizeTaskStatus = (status: string): KanbanTask["status"] => {
+  if (status === "doing") return "learning";
+  if (status === "done") return "mastered";
+  if (status === "todo" || status === "learning" || status === "practiced" || status === "mastered") return status;
+  return "todo";
+};
+
 export const createTask = async (subjectId: string, title: string, status: KanbanTask["status"] = "todo") => {
-  const t = await apiFetch<RemoteTask>(`/workspace/subjects/${subjectId}/tasks`, json("POST", { title, status }));
+  const normalized = normalizeTaskStatus(status);
+  const t = await apiFetch<RemoteTask>(`/workspace/subjects/${subjectId}/tasks`, json("POST", { title, status: normalized }));
   return { id: t.id, title: t.title, status: t.status } as KanbanTask;
 };
 
@@ -110,28 +119,42 @@ export const updateNote = (noteId: string, { w, h, ...changes }: Partial<Omit<St
 
 export const deleteNote = (noteId: string) => apiFetch<void>(`/workspace/notes/${noteId}`, json("DELETE"));
 
+const inFlightSubjectSaves = new Map<string, Promise<string>>();
+
 /**
  * Saves a subject that so far lived only in this browser to the student's account, carrying its
  * planner tasks and moodboard notes over. Returns the new account id.
+ * Deduplicates concurrent calls for the same local subject id (e.g. React StrictMode double mounts).
  */
-export const saveSubjectToAccount = async (subject: Subject): Promise<string> => {
-  const created = await apiFetch<AccountSubject>("/workspace/subjects", json("POST", {
-    name: subject.name,
-    instructor: subject.teacher || null,
-    credits: subject.credits >= 1 && subject.credits <= 6 ? subject.credits : null,
-    exam_date: subject.examDate ?? null,
-    color: subject.color || null,
-    schedule: (subject.schedule ?? []).slice(0, 14).map(s => ({ day: s.day, time: s.time, room: s.room ?? "", type: s.type ?? "Lecture" })),
-  }));
-  for (const task of loadItems("tasks", subject.id)) await createTask(created.id, task.title, task.status);
-  for (const note of loadItems("notes", subject.id)) await createNote(created.id, note);
+export const saveSubjectToAccount = (subject: Subject): Promise<string> => {
+  const existing = inFlightSubjectSaves.get(subject.id);
+  if (existing) return existing;
 
-  // Point this browser's copy at the account subject so links and reminders keep working.
-  const saved: Subject[] = JSON.parse(localStorage.getItem("prep_subjects") || "[]");
-  localStorage.setItem("prep_subjects", JSON.stringify(saved.map(s => (s.id === subject.id ? { ...s, id: created.id } : s))));
-  const oldReminders = localStorage.getItem(`ip_reminders_${subject.id}`);
-  if (oldReminders) localStorage.setItem(`ip_reminders_${created.id}`, oldReminders);
-  return created.id;
+  const work = (async () => {
+    const created = await apiFetch<AccountSubject>("/workspace/subjects", json("POST", {
+      name: subject.name,
+      instructor: subject.teacher || null,
+      credits: subject.credits >= 1 && subject.credits <= 6 ? subject.credits : null,
+      exam_date: subject.examDate ?? null,
+      color: subject.color || null,
+      schedule: (subject.schedule ?? []).slice(0, 14).map(s => ({ day: s.day, time: s.time, room: s.room ?? "", type: s.type ?? "Lecture" })),
+    }));
+    // Point this browser's copy at the account subject immediately so a later task/note failure cannot re-create duplicates.
+    const saved: Subject[] = JSON.parse(localStorage.getItem("prep_subjects") || "[]");
+    localStorage.setItem("prep_subjects", JSON.stringify(saved.map(s => (s.id === subject.id ? { ...s, id: created.id } : s))));
+    const oldReminders = localStorage.getItem(`ip_reminders_${subject.id}`);
+    if (oldReminders) localStorage.setItem(`ip_reminders_${created.id}`, oldReminders);
+
+    for (const task of loadItems("tasks", subject.id)) {
+      await createTask(created.id, task.title, normalizeTaskStatus(task.status));
+    }
+    for (const note of loadItems("notes", subject.id)) await createNote(created.id, note);
+    return created.id;
+  })();
+
+  inFlightSubjectSaves.set(subject.id, work);
+  work.finally(() => { inFlightSubjectSaves.delete(subject.id); });
+  return work;
 };
 
 export { isAccountSubjectId };

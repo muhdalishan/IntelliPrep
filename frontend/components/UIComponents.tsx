@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, LucideIcon, X } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
@@ -143,13 +143,29 @@ export const Switch: React.FC<{ checked: boolean; onChange: (on: boolean) => voi
 
 export interface TabItem<T extends string> { id: T; label: React.ReactNode; count?: number }
 
-/** Tabs in a tube; the open one is orange. Scrolls sideways when it doesn't fit. */
+/** Tabs in a tube; the open one is orange. Scrolls sideways with fade cues when it overflows. */
 export function TabBar<T extends string>({ items, value, onChange, label, size = 'md', className }: { items: TabItem<T>[]; value: T; onChange: (id: T) => void; label: string; size?: 'sm' | 'md'; className?: string }) {
   const bar = useRef<HTMLDivElement>(null);
+  const [fade, setFade] = useState({ left: false, right: false });
+  const updateFade = useCallback(() => {
+    const el = bar.current;
+    if (!el) return;
+    setFade({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  }, []);
   useEffect(() => {
     const on = bar.current?.querySelector<HTMLElement>('[aria-selected=true]');
     if (on && bar.current) bar.current.scrollTo({ left: on.offsetLeft - bar.current.clientWidth / 2 + on.clientWidth / 2 });
-  }, [value]);
+    updateFade();
+  }, [value, items.length, updateFade]);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    updateFade();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateFade) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', updateFade);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', updateFade); };
+  }, [updateFade]);
   const move = (e: React.KeyboardEvent) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
@@ -157,14 +173,29 @@ export function TabBar<T extends string>({ items, value, onChange, label, size =
     onChange(items[next].id);
     bar.current?.querySelectorAll<HTMLElement>('[role=tab]')[next]?.focus();
   };
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 1 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      el.scrollLeft += e.deltaY;
+      e.preventDefault();
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
   return (
-    <div ref={bar} role="tablist" aria-label={label} onKeyDown={move} className={cn('no-scrollbar relative flex w-fit max-w-full overflow-x-auto rounded-full bg-tube', size === 'sm' ? 'p-1' : 'p-1.5', className)}>
-      {items.map(item => (
-        <button key={item.id} type="button" role="tab" aria-selected={item.id === value} tabIndex={item.id === value ? 0 : -1} onClick={() => onChange(item.id)}
-          className={cn('flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full transition-colors duration-200 focus-visible:outline-offset-[-3px] focus-visible:outline-white', size === 'sm' ? 'h-9 px-4 text-[16px]' : 'h-11 px-5', item.id === value ? 'bg-here font-medium text-on' : 'text-soft hover:text-white')}>
-          {item.label}{item.count ? <span className="tabular-nums opacity-70">{item.count}</span> : null}
-        </button>
-      ))}
+    <div className={cn('relative w-fit max-w-full overflow-hidden rounded-full bg-tube', className)}>
+      <div ref={bar} role="tablist" aria-label={label} onKeyDown={move} onScroll={updateFade} className={cn('no-scrollbar relative flex max-w-full overflow-x-auto', size === 'sm' ? 'p-1' : 'p-1.5')}>
+        {items.map(item => (
+          <button key={item.id} type="button" role="tab" aria-selected={item.id === value} tabIndex={item.id === value ? 0 : -1} onClick={() => onChange(item.id)}
+            className={cn('flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full transition-colors duration-200 focus-visible:outline-offset-[-3px] focus-visible:outline-white', size === 'sm' ? 'h-9 px-4 text-[16px]' : 'h-11 px-5', item.id === value ? 'bg-here font-medium text-on' : 'text-soft hover:text-white')}>
+            {item.label}{item.count ? <span className="tabular-nums opacity-70">{item.count}</span> : null}
+          </button>
+        ))}
+      </div>
+      {fade.left && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-8 rounded-l-full bg-gradient-to-r from-tube to-transparent" />}
+      {fade.right && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-8 rounded-r-full bg-gradient-to-l from-tube to-transparent" />}
     </div>
   );
 }

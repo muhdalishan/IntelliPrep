@@ -96,6 +96,7 @@ def test_two_students_collaborate_on_a_shared_subject(client, students) -> None:
 
     # Carol is outside the group
     assert client.get(f"/api/groups/{group['id']}", headers=carol).status_code == 404
+    assert client.get(f"/api/groups/{group['id']}/messages", headers=carol).status_code == 404
     assert client.get("/api/workspace/subjects", headers=carol).json() == []
     assert client.get(f"/api/workspace/subjects/{subject['id']}/tasks", headers=carol).json() == []
     assert (
@@ -108,6 +109,72 @@ def test_two_students_collaborate_on_a_shared_subject(client, students) -> None:
         client.post(
             f"/api/groups/{group['id']}/messages", json={"body": "hi"}, headers=carol
         ).status_code
+        == 403
+    )
+
+
+def test_workspace_validation_and_missing_member_404(client, students) -> None:
+    alice, bob, _ = students
+    # Whitespace-only subject names and task titles return 422
+    assert (
+        client.post("/api/workspace/subjects", json={"name": "   "}, headers=alice).status_code
+        == 422
+    )
+    # Time strings like "10:00 to 11:30" (<=60 chars) are accepted
+    created = client.post(
+        "/api/workspace/subjects",
+        json={
+            "name": "  Algorithms  ",
+            "schedule": [{"day": "Mon", "time": "10:00 to 11:30", "room": "CS-101"}],
+        },
+        headers=alice,
+    )
+    assert created.status_code == 201
+    subject = created.json()
+    assert subject["name"] == "Algorithms"
+    assert subject["schedule"][0]["time"] == "10:00 to 11:30"
+
+    assert (
+        client.post(
+            f"/api/workspace/subjects/{subject['id']}/tasks",
+            json={"title": "   "},
+            headers=alice,
+        ).status_code
+        == 422
+    )
+    task = client.post(
+        f"/api/workspace/subjects/{subject['id']}/tasks",
+        json={"title": "  DP  "},
+        headers=alice,
+    ).json()
+    assert task["title"] == "DP"
+    assert (
+        client.patch(
+            f"/api/workspace/tasks/{task['id']}", json={"title": "   "}, headers=alice
+        ).status_code
+        == 422
+    )
+
+    # Lead removing a non-existent member gets 404 (not 403)
+    group = client.post("/api/groups", json={"name": "Algo"}, headers=alice).json()
+    fake_member = "00000000-0000-0000-0000-000000000001"
+    assert (
+        client.delete(
+            f"/api/groups/{group['id']}/members/{fake_member}", headers=alice
+        ).status_code
+        == 404
+    )
+    # Non-member calling DELETE member gets 404
+    assert (
+        client.delete(
+            f"/api/groups/{group['id']}/members/{fake_member}", headers=bob
+        ).status_code
+        == 404
+    )
+    # Lead removing self gets 403
+    alice_id = group["members"][0]["user_id"]
+    assert (
+        client.delete(f"/api/groups/{group['id']}/members/{alice_id}", headers=alice).status_code
         == 403
     )
 

@@ -19,6 +19,7 @@ export interface Deck {
   card_count: number;
   due_count: number;
   mastered_count: number;
+  source_document_ids?: string[];
   created_at: string;
 }
 
@@ -75,6 +76,7 @@ export interface SavedQuiz {
   title: string;
   created_at: string;
   questions: SavedQuestion[];
+  source_document_ids?: string[];
   /** The weak points this quiz targets (when it was just made). */
   focused_on?: string[];
 }
@@ -87,6 +89,7 @@ export interface QuizSummary {
   attempts: number;
   best_score: number | null;
   last_score: number | null;
+  source_document_ids?: string[];
 }
 
 export interface QuestionResult {

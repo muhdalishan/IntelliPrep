@@ -19,7 +19,7 @@ const Section: React.FC<{ title: string; note?: string; action?: React.ReactNode
   </section>
 );
 
-const Subjects: React.FC<{ group: GroupDetail; room: GroupRoom; mine: { id: string; name: string }[] }> = ({ group, room, mine }) => {
+const Subjects: React.FC<{ group: GroupDetail; room: GroupRoom; mine: { id: string; name: string }[]; me: string | null }> = ({ group, room, mine, me }) => {
   const navigate = useNavigate();
   const [choosing, setChoosing] = useState(false);
   const unshared = mine.filter(s => !group.subjects.some(shared => shared.id === s.id));
@@ -41,7 +41,9 @@ const Subjects: React.FC<{ group: GroupDetail; room: GroupRoom; mine: { id: stri
                 <span className="line-clamp-2 font-medium">{s.name}</span>
                 <span className="block truncate text-[15px] text-muted">From {s.shared_by_name}{s.exam_date && `, exam ${shortDate(s.exam_date)}`}</span>
               </button>
-              <Button size="sm" variant="ghost" className="-mr-3" disabled={room.busy} aria-label={`Unshare ${s.name}`} onClick={() => room.change(id => groups.unshareSubject(id, s.id))}>Unshare</Button>
+              {(group.role === 'lead' || (me !== null && s.shared_by === me)) && (
+                <Button size="sm" variant="ghost" className="-mr-3" disabled={room.busy} aria-label={`Unshare ${s.name}`} onClick={() => room.change(id => groups.unshareSubject(id, s.id))}>Unshare</Button>
+              )}
             </li>
           ))}
         </ul>
@@ -117,7 +119,7 @@ export const GroupDetails: React.FC<GroupDetailsProps> = ({ group, room, me, myS
           <Button variant="onTube" onClick={onCopy}>{copied ? 'Copied' : 'Copy'}</Button>
         </div>
       </Section>
-      <Subjects group={group} room={room} mine={mySubjects} />
+      <Subjects group={group} room={room} mine={mySubjects} me={me} />
       <Members group={group} room={room} me={me} />
       <Files group={group} files={files} />
       <Button variant="danger" className="mt-9" onClick={leave}>Leave group</Button>

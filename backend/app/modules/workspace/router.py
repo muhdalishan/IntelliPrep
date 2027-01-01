@@ -10,7 +10,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 
 from app.db.errors import db_errors
@@ -23,7 +23,7 @@ TaskStatus = Literal["todo", "learning", "practiced", "mastered"]
 
 class ClassSlot(BaseModel):
     day: str = Field(max_length=12)
-    time: str = Field(max_length=12)
+    time: str = Field(max_length=60)
     room: str = Field(default="", max_length=60)
     type: str = Field(default="Lecture", max_length=20)
 
@@ -41,6 +41,13 @@ class SubjectOut(BaseModel):
     """Names of the groups this subject is shared with (that the caller belongs to)."""
 
 
+def _require_non_blank(value: str, label: str) -> str:
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError(f"{label} cannot be blank.")
+    return stripped
+
+
 class SubjectIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     instructor: str | None = Field(default=None, max_length=120)
@@ -48,6 +55,11 @@ class SubjectIn(BaseModel):
     exam_date: date | None = None
     color: str | None = Field(default=None, max_length=40)
     schedule: list[ClassSlot] = Field(default_factory=list, max_length=14)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        return _require_non_blank(value, "Subject name")
 
 
 class Task(BaseModel):
@@ -62,10 +74,20 @@ class TaskIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     status: TaskStatus = "todo"
 
+    @field_validator("title")
+    @classmethod
+    def _strip_title(cls, value: str) -> str:
+        return _require_non_blank(value, "Task title")
+
 
 class TaskPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     status: TaskStatus | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _strip_title(cls, value: str | None) -> str | None:
+        return None if value is None else _require_non_blank(value, "Task title")
 
 
 class Note(BaseModel):

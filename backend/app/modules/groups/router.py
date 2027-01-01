@@ -263,6 +263,21 @@ async def leave_group(group_id: UUID, db: UserDb) -> None:
 
 @router.delete("/{group_id}/members/{user_id}")
 async def remove_member(group_id: UUID, user_id: UUID, db: UserDb) -> GroupDetail:
+    caller_role = (
+        await db.execute(
+            text(
+                "select role from group_members "
+                "where group_id = :gid and user_id = (select auth.uid())"
+            ),
+            {"gid": group_id},
+        )
+    ).scalar_one_or_none()
+    if caller_role is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Group not found.")
+    if caller_role != "lead":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only the group lead can remove members."
+        )
     removed = (
         await db.execute(
             text("delete from group_members where group_id = :gid and user_id = :uid returning 1"),
@@ -270,8 +285,16 @@ async def remove_member(group_id: UUID, user_id: UUID, db: UserDb) -> GroupDetai
         )
     ).first()
     if removed is None:
+        exists = (
+            await db.execute(
+                text("select 1 from group_members where group_id = :gid and user_id = :uid"),
+                {"gid": group_id, "uid": user_id},
+            )
+        ).first()
+        if exists is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found.")
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="Only the group lead can remove members."
+            status_code=status.HTTP_403_FORBIDDEN, detail="Use Leave group to remove yourself."
         )
     return await _detail(db, group_id)
 
@@ -280,6 +303,17 @@ async def remove_member(group_id: UUID, user_id: UUID, db: UserDb) -> GroupDetai
 async def list_messages(
     group_id: UUID, db: UserDb, after: int = Query(default=0, ge=0)
 ) -> list[Message]:
+    member = (
+        await db.execute(
+            text(
+                "select 1 from group_members "
+                "where group_id = :gid and user_id = (select auth.uid())"
+            ),
+            {"gid": group_id},
+        )
+    ).first()
+    if member is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Group not found.")
     rows = await db.execute(
         text(
             "select m.id, m.user_id, coalesce(l.full_name, 'A former member') as author, "

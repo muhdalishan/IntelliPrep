@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Button, Input, Row } from '../../components/UIComponents';
 import { confirmAction, notify } from '../../components/Feedback';
 import { apiFetch } from '../../services/apiClient';
@@ -7,7 +6,7 @@ import { changePassword, forgetStudent, realAccounts, signOut } from '../../serv
 import { disablePush } from '../../services/pushService';
 import { FIELD_ROW, problem, ROWS, SettingsSection, SIDE_ROW } from './SettingsSection';
 
-const DEVICE_KEYS = ['prep_subjects', 'nova_name', 'nova_wake', 'nova_muted', 'goal_days'];
+const DEVICE_KEYS = ['prep_subjects', 'nova_name', 'nova_wake', 'nova_muted', 'goal_days', 'show_boards'];
 
 const deleteAccount = async () => {
   const ok = await confirmAction({
@@ -42,23 +41,20 @@ const clearDeviceData = async () => {
   window.location.assign('/dashboard');
 };
 
-export const AccountSection: React.FC = () => {
-  const navigate = useNavigate();
-  return (
-    <SettingsSection id="account" note="Deleting can't be undone" className={ROWS}>
-      <PasswordRow />
-      <Row className={SIDE_ROW} title="Clear data on this device" note="Subjects, notes, flashcards, quizzes and reminders saved in this browser">
-        <Button variant="secondary" onClick={clearDeviceData}>Clear</Button>
-      </Row>
-      <Row className={SIDE_ROW} title="Sign out" note="Your work stays saved to your account">
-        <Button variant="secondary" onClick={async () => { await signOut(); navigate('/'); }}>Sign out</Button>
-      </Row>
-      <Row title="Delete my account" note="Removes your account and everything in it from our servers">
-        <Button variant="danger" onClick={deleteAccount}>Delete account</Button>
-      </Row>
-    </SettingsSection>
-  );
-};
+export const AccountSection: React.FC = () => (
+  <SettingsSection id="account" note="Deleting can't be undone" className={ROWS}>
+    <PasswordRow />
+    <Row className={SIDE_ROW} title="Clear data on this device" note="Subjects, notes, flashcards, quizzes and reminders saved in this browser">
+      <Button variant="secondary" onClick={clearDeviceData}>Clear</Button>
+    </Row>
+    <Row className={SIDE_ROW} title="Sign out" note="Your work stays saved to your account">
+      <Button variant="secondary" onClick={() => void signOut()}>Sign out</Button>
+    </Row>
+    <Row title="Delete my account" note="Removes your account and everything in it from our servers">
+      <Button variant="danger" onClick={deleteAccount}>Delete account</Button>
+    </Row>
+  </SettingsSection>
+);
 
 const PasswordRow: React.FC = () => {
   const [password, setPassword] = useState('');

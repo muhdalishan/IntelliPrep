@@ -135,6 +135,7 @@ class Quiz(BaseModel):
     id: UUID
     subject_id: UUID
     title: str
+    source_document_ids: list[UUID] = Field(default_factory=list)
     created_at: datetime
     questions: list[QuestionOut]
     focused_on: list[str] = Field(default_factory=list)
@@ -146,6 +147,7 @@ class QuizSummary(BaseModel):
     subject_id: UUID
     title: str
     question_count: int
+    source_document_ids: list[UUID] = Field(default_factory=list)
     created_at: datetime
     attempts: int
     best_score: int | None
@@ -160,6 +162,8 @@ class Answer(BaseModel):
 class AttemptIn(BaseModel):
     answers: list[Answer] = Field(max_length=30)
     time_taken_s: int | None = Field(default=None, ge=0, le=6 * 60 * 60)
+    source: Literal["quiz", "exam"] = "quiz"
+    """Mastery origin for recorded outcomes; defaults to 'quiz'."""
 
 
 class QuestionResult(BaseModel):
@@ -248,7 +252,7 @@ async def create_quiz(
                         text(
                             "insert into quizzes (subject_id, title, question_count, "
                             "source_document_ids) values (:sid, :title, :n, :docs) "
-                            "returning id, subject_id, title, created_at"
+                            "returning id, subject_id, title, source_document_ids, created_at"
                         ),
                         {
                             "sid": body.subject_id,
@@ -292,7 +296,8 @@ async def list_quizzes(db: UserDb, subject_id: UUID | None = None) -> list[QuizS
     rows = await db.execute(
         text(
             """
-            select q.id, q.subject_id, q.title, q.question_count, q.created_at,
+            select q.id, q.subject_id, q.title, q.question_count, q.source_document_ids,
+                   q.created_at,
                    count(a.id) as attempts, max(a.score) as best_score,
                    (select a2.score from quiz_attempts a2 where a2.quiz_id = q.id
                     order by a2.submitted_at desc limit 1) as last_score
@@ -312,7 +317,10 @@ async def get_quiz(quiz_id: UUID, db: UserDb) -> Quiz:
     quiz = (
         (
             await db.execute(
-                text("select id, subject_id, title, created_at from quizzes where id = :id"),
+                text(
+                    "select id, subject_id, title, source_document_ids, created_at "
+                    "from quizzes where id = :id"
+                ),
                 {"id": quiz_id},
             )
         )
@@ -418,7 +426,7 @@ async def submit_attempt(
             user.id,
             subject_id,
             [Outcome(r.topic, r.is_correct, chapter_of.get(r.question_id)) for r in results],
-            "quiz",
+            body.source,
         )
     return AttemptResult(
         attempt_id=attempt_id,

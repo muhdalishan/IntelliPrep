@@ -63,7 +63,7 @@ export const FeedbackHost: React.FC = () => {
 
   return (
     <>
-      <div className="pointer-events-none fixed inset-x-4 top-4 z-[120] flex flex-col items-center gap-2" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-4 top-4 z-[120] flex flex-col items-center gap-2 max-lg:top-auto max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom))]" aria-live="polite">
         {toasts.map(toast => {
           const { icon: Icon, className } = TONE_STYLES[toast.tone];
           return (

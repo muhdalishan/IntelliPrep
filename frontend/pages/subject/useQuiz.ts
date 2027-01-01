@@ -105,11 +105,13 @@ export const useQuiz = (subjectId: string, onAccount: boolean, material: Materia
     setEarlier(all => [{ id: crypto.randomUUID(), doc: material.picked, score, total: questions.length, questions, title: material.titleFor('quiz'), date: savedAt(new Date().toISOString()) }, ...all]);
   };
 
+  const removeLocal = (id: string) => setEarlier(all => all.filter(q => q.id !== id));
+
   return {
     busy, make, write, openLatest, version,
     adaptive, setAdaptive, adaptiveOn, setAdaptiveOn,
     saved, run, openSaved, closeSaved: () => setSaved(null), savedDone: () => { logStudyDay(); weak.refresh(); setVersion(v => v + 1); },
-    questions, active, current, answers, score, finished, earlier, start, answer, next, close: () => setActive(false),
+    questions, active, current, answers, score, finished, earlier, start, answer, next, close: () => setActive(false), removeLocal,
   };
 };
 

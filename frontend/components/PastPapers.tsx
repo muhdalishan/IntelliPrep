@@ -70,7 +70,7 @@ export const PastPapers: React.FC<{ subjectId: string; enabled: boolean }> = ({ 
     return (
       <Card>
         <h2>Which topics keep coming up?</h2>
-        <p className="mt-2 max-w-[38em] text-muted">This works for subjects saved to your account. Share this subject with a study group to save it, then upload three or more past papers</p>
+        <p className="mt-2 max-w-[38em] text-muted">Past paper analysis is available for subjects saved to your account. Sign in and add this subject to your account to upload three or more past papers.</p>
       </Card>
     );
   }

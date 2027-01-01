@@ -43,7 +43,7 @@ const Result: React.FC<{ result: ExamResult; onAgain: () => void; onWeak: () => 
   );
 };
 
-/** Sets up a timed exam from the last quiz's questions, or writes new ones. */
+/** Legacy timed exam setup kept compatible until SubjectWorkspace finishes Phase 4. */
 export const Exam: React.FC<{ material: Material; quiz: Quiz; exam: TimedExam; onWeak: () => void; onKind: (kind: Kind) => void }> = ({ material, quiz, exam, onWeak, onKind }) => {
   const kinds = <PracticeKind value="exam" onChange={onKind} />;
   const [writing, setWriting] = useState(false);
@@ -51,9 +51,9 @@ export const Exam: React.FC<{ material: Material; quiz: Quiz; exam: TimedExam; o
   if (exam.result) return <Result result={exam.result} onAgain={exam.clear} onWeak={onWeak} />;
   return count > 0 && !writing ? (
     <Card>
-      <h2>Practise</h2>
+      <h2>Timed mock exam</h2>
       <div className="mt-5">{kinds}</div>
-      <p className="mb-6 mt-6 text-muted">{count} questions, marked when you finish or the time runs out</p>
+      <p className="mb-6 mt-6 text-muted">{count} questions, scored when you finish or when time runs out</p>
       <p className="mb-2 font-medium">Minutes</p>
       <Length exam={exam} />
       <div className="mt-7 flex flex-wrap gap-2">
@@ -63,7 +63,7 @@ export const Exam: React.FC<{ material: Material; quiz: Quiz; exam: TimedExam; o
     </Card>
   ) : (
     <Composer
-      material={material} title="Practise" action="Write exam" busy={quiz.busy} working="Writing your exam"
+      material={material} title="Timed mock exam" action="Write exam" busy={quiz.busy} working="Writing your exam"
       onMake={async () => { if ((await quiz.write()).length) setWriting(false); }}
       aside={writing && <Button variant="secondary" className="max-sm:flex-1" onClick={() => setWriting(false)}>Cancel</Button>}
     >{kinds}</Composer>

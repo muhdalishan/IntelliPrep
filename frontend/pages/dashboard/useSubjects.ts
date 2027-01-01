@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MOCK_SUBJECTS } from '../../constants';
 import { confirmAction, notify } from '../../components/Feedback';
 import { SUBJECTS_CHANGED } from '../../hooks/useAllSubjects';
@@ -10,13 +10,22 @@ import { Subject } from '../../types';
 /** `owned` and `sharedIn` are only there for subjects read from the account. */
 export type DashboardSubject = Subject & { owned?: boolean; sharedIn?: string[] };
 
-const readLocal = (): Subject[] => JSON.parse(localStorage.getItem('prep_subjects') || '[]');
+const readLocal = (): Subject[] => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('prep_subjects') || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
 
 /** The student's subjects: ones kept in this browser plus ones on the account, and how to change them. */
 export const useSubjects = () => {
   const [local, setLocal] = useState<Subject[]>(readLocal);
   const [account, setAccount] = useState<DashboardSubject[]>(() => (lastAccountSubjects() ?? []).map(toSubject));
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>(() => (lastAccountSubjects() ? 'ready' : 'loading'));
+  const migratingRef = useRef(false);
+  const movedRef = useRef(new Set<string>());
 
   useEffect(() => {
     localStorage.setItem('prep_subjects', JSON.stringify(local));
@@ -36,9 +45,24 @@ export const useSubjects = () => {
     }
     // Subjects that only reached this browser (the server was down when they were made) move to
     // the account now, with their planner and board, so nothing lives only on this device.
+    // Guard against concurrent StrictMode effects or manual retries creating duplicates.
+    if (migratingRef.current) return;
+    const pending = readLocal().filter(s => !isAccountSubjectId(s.id) && !movedRef.current.has(s.id));
+    if (!pending.length) return;
+    migratingRef.current = true;
     const moved = new Map<string, string>();
-    for (const subject of local.filter(s => !isAccountSubjectId(s.id))) {
-      try { moved.set(subject.id, await saveSubjectToAccount(subject)); } catch { break; }
+    try {
+      for (const subject of pending) {
+        try {
+          const newId = await saveSubjectToAccount(subject);
+          moved.set(subject.id, newId);
+          movedRef.current.add(subject.id);
+        } catch {
+          break;
+        }
+      }
+    } finally {
+      migratingRef.current = false;
     }
     if (cancelled() || !moved.size) return;
     setLocal(current => current.map(s => (moved.has(s.id) ? { ...s, id: moved.get(s.id)! } : s)));
@@ -53,14 +77,25 @@ export const useSubjects = () => {
   }, []);
 
   /** Saves to the account; without a reachable server the subject stays in this browser. */
-  const add = async (subject: Subject) => {
-    let added = subject;
+  const add = async (subject: Subject): Promise<boolean> => {
+    const name = subject.name.trim();
+    if (!name) {
+      notify('Enter a subject name.', 'error');
+      return false;
+    }
+    const clean = { ...subject, name };
+    let added = clean;
     try {
-      added = { ...subject, id: await saveSubjectToAccount(subject) };
-    } catch {
-      if (realAccounts) notify(`Couldn't save ${subject.name} to your account, so it's only on this device for now`, 'error');
+      added = { ...clean, id: await saveSubjectToAccount(clean) };
+    } catch (error) {
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+        notify(error.message || `Couldn't add ${name}.`, 'error');
+        return false;
+      }
+      if (realAccounts) notify(`Couldn't save ${name} to your account, so it's only on this device for now`, 'error');
     }
     setLocal(current => [...current, added]);
+    return true;
   };
 
   const remove = async (subject: DashboardSubject) => {

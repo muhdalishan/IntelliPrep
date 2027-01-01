@@ -42,6 +42,11 @@ class Exchange(BaseModel):
 
 class AskRequest(BaseModel):
     subject_id: UUID | None = Field(default=None, description="None searches every subject")
+    document_ids: list[UUID] | None = Field(
+        default=None,
+        max_length=50,
+        description="None searches every document in scope; an empty list returns no matches",
+    )
     question: str = Field(min_length=3, max_length=1_000)
     history: list[Exchange] = Field(default_factory=list, max_length=6)
     k: int = Field(default=8, ge=1, le=20, description="How many passages to answer from")
@@ -102,12 +107,20 @@ async def ask(body: AskRequest, db: UserDb) -> AskResponse:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found.")
     not_found = NOT_IN_NOTES if body.subject_id else NOT_IN_ANY_NOTES
 
+    if body.document_ids is not None and not body.document_ids:
+        return AskResponse(answer=not_found, in_notes=False, citations=[])
+
     question = body.question.strip()
     # Meaning search uses the question before it too, so "why?" finds the same topic.
     previous = body.history[-1].question.strip() if body.history else ""
     [vector] = await llm.embed([f"{previous}\n{question}" if previous else question])
     candidates = await hybrid_search(
-        db, body.subject_id, question, vector, max(body.k * 2, RERANK_CANDIDATES)
+        db,
+        body.subject_id,
+        question,
+        vector,
+        max(body.k * 2, RERANK_CANDIDATES),
+        document_ids=body.document_ids,
     )
     passages = await rerank(f"{previous}\n{question}" if previous else question, candidates, body.k)
     if not passages:

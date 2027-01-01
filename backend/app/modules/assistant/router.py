@@ -36,13 +36,17 @@ Section = Literal[
     "dashboard",
     "overview",
     "upload",
+    "studio",
     "summary",
     "diagrams",
+    "mindmap",
     "flashcards",
     "quiz",
     "exam",
+    "exams",
     "weak-topics",
     "guess-engine",
+    "progress",
     "studyroom",
     "kanban",
     "moodboard",
@@ -139,7 +143,10 @@ them as suggestions instead, and still help with what they said (e.g. explain X 
   "in 2 hours", "Friday at 9" from the current time. If no time is given, ask for one.
 - add_task: a study task (title) for a subject's plan.
 - set_exam_date: due as YYYY-MM-DD for the subject's exam.
-- open_section: take the student to a section; "dashboard" for the home screen.
+- open_section: take the student to a section. Valid sections include "dashboard" (home),
+  "overview", "upload" (sources/notes), "studio" (learning lab), "summary", "diagrams", "mindmap",
+  "flashcards", "quiz", "exams" (or "exam"), "weak-topics", "guess-engine", "progress",
+  "studyroom", "kanban", "moodboard", "reminders".
 Use subject_id only from the subject list; default to the current subject. Notes may have no
 subject (they go to the student's own board); tasks and exam dates need one, so ask if unclear.
 Never claim to have done something that isn't in actions. Fill unused fields with null.

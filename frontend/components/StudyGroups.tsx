@@ -4,7 +4,7 @@ import { ArrowLeft, Check, Copy, Info, Video, X } from 'lucide-react';
 import { AppShell } from './AppShell';
 import { Button, Card, cn, EmptyState, IconButton, Spinner } from './UIComponents';
 import { apiFetch } from '../services/apiClient';
-import { GroupSummary, listGroups } from '../services/groupService';
+import { GroupSummary, listGroups, meetingStatus } from '../services/groupService';
 import { listAccountSubjects } from '../services/workspaceService';
 import { GroupChat } from './groups/GroupChat';
 import { GroupDetails } from './groups/GroupDetails';
@@ -37,6 +37,7 @@ export const StudyGroups: React.FC<{ groupId?: string }> = ({ groupId }) => {
   const [form, setForm] = useState<GroupFormKind | null>(null);
   const [details, setDetails] = useState(false);
   const [meeting, setMeeting] = useState(false);
+  const [meetingsEnabled, setMeetingsEnabled] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const loaded = useRef(false);
@@ -53,6 +54,13 @@ export const StudyGroups: React.FC<{ groupId?: string }> = ({ groupId }) => {
   useEffect(() => { apiFetch<{ id: string }>('/auth/me').then(p => setMe(p.id)).catch(() => setMe(null)); }, []);
   useEffect(() => {
     listAccountSubjects().then(all => setMySubjects(all.filter(s => s.owned).map(s => ({ id: s.id, name: s.name })))).catch(() => setMySubjects([]));
+  }, []);
+  useEffect(() => {
+    let active = true;
+    meetingStatus()
+      .then(s => { if (active) setMeetingsEnabled(!!s.enabled); })
+      .catch(() => { if (active) setMeetingsEnabled(false); });
+    return () => { active = false; };
   }, []);
 
   const room = useGroupRoom(groupId, me, refreshList);
@@ -104,9 +112,11 @@ export const StudyGroups: React.FC<{ groupId?: string }> = ({ groupId }) => {
       note={status && <span className="max-xl:pl-8">{status}</span>}
       actions={group && <>
         {!details && <Button variant="secondary" className="hidden bg-panel xl:inline-flex" icon={copied ? Check : Copy} onClick={copyCode}>{copied ? 'Code copied' : 'Copy invite code'}</Button>}
-        <Button variant="secondary" className="bg-panel max-lg:w-12 max-lg:px-0" title={meetLabel} aria-label={meetLabel} onClick={() => setMeeting(true)}>
-          <Video className="h-5 w-5" strokeWidth={1.75} /><span className="max-lg:hidden">{meeting ? 'In meeting' : live.call.active ? 'Join meeting' : 'Meet'}</span>
-        </Button>
+        {meetingsEnabled && (
+          <Button variant="secondary" className="bg-panel max-lg:w-12 max-lg:px-0" title={meetLabel} aria-label={meetLabel} onClick={() => setMeeting(true)}>
+            <Video className="h-5 w-5" strokeWidth={1.75} /><span className="max-lg:hidden">{meeting ? 'In meeting' : live.call.active ? 'Join meeting' : 'Meet'}</span>
+          </Button>
+        )}
         <IconButton variant="secondary" className="bg-panel" icon={details ? X : Info} label={details ? 'Hide group details' : 'Show group details'} aria-expanded={details} onClick={() => setDetails(!details)} />
       </>}
     >
@@ -127,7 +137,7 @@ export const StudyGroups: React.FC<{ groupId?: string }> = ({ groupId }) => {
           </>
         )}
       </div>
-      {meeting && group && (
+      {meetingsEnabled && meeting && group && (
         <Suspense fallback={<div role="status" className="fixed inset-0 z-[60] grid place-items-center bg-tube text-white">Opening the meeting</div>}>
           <MeetingRoom groupId={group.id} groupName={group.name} live={live} onClose={() => setMeeting(false)} />
         </Suspense>

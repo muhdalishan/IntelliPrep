@@ -84,6 +84,7 @@ class Deck(BaseModel):
     due_count: int
     mastered_count: int
     """Cards answered correctly at least 3 reviews in a row."""
+    source_document_ids: list[UUID] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -140,7 +141,7 @@ async def _streak(db: UserDb, today: date) -> tuple[int, bool]:
 
 _DECKS = text(
     """
-    select d.id, d.subject_id, d.title, d.created_at,
+    select d.id, d.subject_id, d.title, d.source_document_ids, d.created_at,
            count(f.id) as card_count,
            count(f.id) filter (where f.next_review is null or f.next_review <= :today) as due_count,
            count(f.id) filter (where f.repetitions >= 3) as mastered_count

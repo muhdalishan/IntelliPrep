@@ -4,18 +4,25 @@ import { Subject } from '../../types';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
-export const AddSubject: React.FC<{ onAdd: (subject: Subject) => Promise<void>; onClose: () => void }> = ({ onAdd, onClose }) => {
+export const AddSubject: React.FC<{ onAdd: (subject: Subject) => Promise<boolean | void>; onClose: () => void }> = ({ onAdd, onClose }) => {
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     const text = (name: string) => String(data.get(name) ?? '').trim();
+    const name = text('name');
+    if (!name) {
+      setError('Enter a subject name.');
+      return;
+    }
+    setError(null);
     const day = text('schedule_day'), time = text('schedule_time');
     setSaving(true);
-    await onAdd({
+    const saved = await onAdd({
       id: Date.now().toString(),
-      name: text('name'),
+      name,
       teacher: text('teacher'),
       attendance: 100,
       credits: Number(text('credits') || 3),
@@ -25,13 +32,20 @@ export const AddSubject: React.FC<{ onAdd: (subject: Subject) => Promise<void>; 
       nextClass: day ? `${day.slice(0, 3)} ${time}`.trim() : '',
       schedule: day ? [{ day, time, room: text('schedule_room'), type: 'Lecture' }] : [],
     });
+    setSaving(false);
+    if (saved === false) return;
     onClose();
   };
 
   return (
     <Modal title="New subject" onClose={onClose}>
       <form onSubmit={submit} className="grid gap-5 pb-4">
-        <Field label="Subject"><Input name="name" required autoFocus autoComplete="off" placeholder="Operating Systems" /></Field>
+        <div className="grid gap-1.5">
+          <Field label="Subject">
+            <Input name="name" required autoFocus autoComplete="off" placeholder="Operating Systems" onChange={() => error && setError(null)} />
+          </Field>
+          {error && <p role="alert" className="text-[14px] text-danger">{error}</p>}
+        </div>
         <Field label="Exam date" hint="Leave it empty if it isn't announced yet"><Input name="exam_date" type="date" /></Field>
         <details>
         <summary className="w-fit cursor-pointer rounded-item font-medium">Teacher and class time (optional)</summary>
