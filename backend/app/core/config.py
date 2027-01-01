@@ -1,8 +1,10 @@
+import re
 from functools import lru_cache
+from typing import Annotated
 from urllib.parse import quote
 
 from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 def ready_database_url(url: str) -> str:
@@ -24,12 +26,26 @@ def ready_database_url(url: str) -> str:
     return f"{scheme}://{login}{at}{server}"
 
 
+def site_addresses(typed: str) -> list[str]:
+    """The websites in CORS_ORIGINS, however they were typed.
+
+    Takes `["https://a.com"]` as well as `https://a.com, https://b.com`. Browsers never send the
+    `/` at the end, so an address saved with one would never match.
+    """
+    return [site.rstrip("/") for site in re.split(r"[\s,\[\]\"'“”‘’]+", typed) if site.rstrip("/")]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     environment: str = "local"
     api_prefix: str = "/api"
-    cors_origins: list[str] = ["http://localhost:3000"]
+    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _cors_origins(cls, typed: str | list[str]) -> list[str]:
+        return site_addresses(typed if isinstance(typed, str) else ",".join(typed))
 
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/postgres"
 
