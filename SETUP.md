@@ -34,7 +34,7 @@ as they are. Environment variables:
 | `CORS_ORIGINS` | `["https://your-frontend.vercel.app"]` (brackets and quotes included, no `/` at the end) |
 
 The direct database address (`db.….supabase.co`) uses IPv6, which Vercel can't reach: use the pooler.
-`backend/vercel.json` runs the API in Singapore (`sin1`); change it if your Supabase project is
+`backend/vercel.json` runs the API in Tokyo (`hnd1`); change it if your Supabase project is
 in another region.
 
 **2. Frontend project:** Root Directory `frontend`, Framework Preset **Vite**. Set `VITE_API_URL` to
