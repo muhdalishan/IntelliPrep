@@ -1,18 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
-import { Button, Card, EmptyState, Field, IconButton, Input, Row, SectionHead, Select } from './UIComponents';
+import { RowsSkeleton } from './Skeleton';
+import { Plus, Trash2 } from 'lucide-react';
+import { Disclosure } from './Disclosure';
+import { Button, Card, EmptyState, Field, IconButton, Input, Modal, Row, Select } from './UIComponents';
 import { notify } from './Feedback';
 import { formatDue, loadItems, saveItems, STORE_EVENT } from '../services/studyStore';
 import {
   CHANNEL_LABEL, NotificationPreferences, ReminderChannel, ServerReminder,
-  createReminder, deleteReminder, getPreferences, listReminders,
+  createReminder, deleteReminder, getPreferences, lastPreferences, lastReminders, listReminders,
 } from '../services/reminderService';
 
 const ALL_CHANNELS: ReminderChannel[] = ['app', 'telegram', 'email', 'whatsapp', 'sms'];
 
 const ReminderNote: React.FC<{ reminder: ServerReminder; withSubject: boolean }> = ({ reminder: r, withSubject }) => (
   <>
-    {[withSubject && r.subject_name, formatDue(r.due_at), CHANNEL_LABEL[r.channel], r.source === 'nova' && 'set by Nova', r.status === 'sent' && 'sent'].filter(Boolean).join(', ')}
+    {[withSubject && r.subject_name, formatDue(r.due_at), r.channel === 'app' ? 'in the app' : CHANNEL_LABEL[r.channel], r.source === 'nova' && 'set by Ollie'].filter(Boolean).join(', ')}
     {r.status === 'failed' && <span className="block text-danger">Not delivered{r.last_error ? `, ${r.last_error}` : ''}</span>}
     {r.status === 'pending' && r.attempts > 0 && <span className="block text-ink">Trying again{r.last_error ? `, ${r.last_error}` : ''}</span>}
   </>
@@ -23,11 +25,12 @@ const ReminderNote: React.FC<{ reminder: ServerReminder; withSubject: boolean }>
  * the chosen channel, even when IntelliPrep is closed.
  */
 export const RemindersPanel: React.FC<{ subjectKey?: string; subjectName?: string; subjects?: { id: string; name: string }[] }> = ({ subjectKey, subjectName, subjects }) => {
-  const [reminders, setReminders] = useState<ServerReminder[]>([]);
-  const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
+  const [reminders, setReminders] = useState<ServerReminder[]>(() => lastReminders(subjectKey) ?? []);
+  const [prefs, setPrefs] = useState<NotificationPreferences | null>(() => lastPreferences() ?? null);
   const [offline, setOffline] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !lastReminders(subjectKey));
   const [saving, setSaving] = useState(false);
+  const [adding, setAdding] = useState(false);
   const migratingRef = useRef(false);
   const migratedKeysRef = useRef(new Set<string>());
 
@@ -81,7 +84,7 @@ export const RemindersPanel: React.FC<{ subjectKey?: string; subjectName?: strin
     return () => { cancelled = true; };
   }, [subjectKey, subjectName, refresh]);
 
-  // Nova sets reminders too; show them as soon as it does.
+  // Ollie sets reminders too; show them as soon as it does.
   useEffect(() => {
     const onChange = (event: Event) => {
       const { kind } = (event as CustomEvent<{ kind: string }>).detail;
@@ -102,7 +105,7 @@ export const RemindersPanel: React.FC<{ subjectKey?: string; subjectName?: strin
     setSaving(true);
     try {
       await createReminder({ message, when, channel, subjectKey: subjectKey ?? about?.id, subjectName: subjectName ?? about?.name });
-      form.reset();
+      setAdding(false);
       notify('Reminder set', 'success');
       refresh();
     } catch (error) {
@@ -130,43 +133,51 @@ export const RemindersPanel: React.FC<{ subjectKey?: string; subjectName?: strin
     return null;
   };
 
-  const upcoming = reminders.filter(r => r.status === 'pending').length;
-  // Still to come first; what was already sent goes under it.
-  const inOrder = [...reminders].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending'));
+  const sent = reminders.filter(r => r.status === 'sent');
+  const current = reminders.filter(r => r.status !== 'sent');
+  const rows = (list: ServerReminder[]) => list.map(r => (
+    <Row key={r.id} className="flex-nowrap gap-x-2 py-3" title={<span className="[overflow-wrap:anywhere]">{r.message}</span>} note={<ReminderNote reminder={r} withSubject={!subjectKey} />}>
+      <IconButton icon={Trash2} size="sm" className="-mr-2" label={`Delete reminder: ${r.message}`} onClick={() => remove(r.id)} />
+    </Row>
+  ));
+  const newReminder = <Button icon={Plus} onClick={() => setAdding(true)}>New reminder</Button>;
 
   return (
-    <div className="grid items-start gap-5 text-left xl:grid-cols-[minmax(0,1fr)_420px]">
-      <Card>
-        <SectionHead title="Reminders" note={upcoming ? `${upcoming} upcoming` : undefined} />
-        {loading ? <p role="status" className="py-6 text-muted">Loading reminders</p>
-          : offline ? <EmptyState pose="oops" title="Couldn't load your reminders" note="Check your connection and try again" action={<Button variant="secondary" onClick={refresh}>Try again</Button>} />
-          : !reminders.length ? <EmptyState pose="asleep" title={subjectKey ? 'No reminders for this subject yet' : 'No reminders yet'} note="Set one here, or ask Nova to" />
-          : inOrder.map(r => (
-            <Row key={r.id} title={<span className="[overflow-wrap:anywhere]">{r.message}</span>} note={<ReminderNote reminder={r} withSubject={!subjectKey} />}>
-              <IconButton icon={Trash2} label={`Delete reminder: ${r.message}`} onClick={() => remove(r.id)} />
-            </Row>
-          ))}
-      </Card>
+    <>
+      {loading ? <Card><RowsSkeleton label="Loading reminders" /></Card>
+        : offline ? <Card><EmptyState pose="oops" title="Couldn't load your reminders" note="Check your connection and try again" action={<Button variant="secondary" onClick={refresh}>Try again</Button>} /></Card>
+        : !reminders.length ? <Card><EmptyState pose="asleep" title={subjectKey ? 'No reminders for this subject yet' : 'No reminders yet'} note="Set one here, or ask Ollie to" action={newReminder} /></Card>
+        : <>
+          <div className="mb-4">{newReminder}</div>
+          <Card className="py-2 lg:py-2">
+            {current.length ? rows(current) : <p className="py-3 text-muted">Nothing coming up</p>}
+            {sent.length > 0 && <Disclosure label={`Sent (${sent.length})`} className="border-t border-line">{rows(sent)}</Disclosure>}
+          </Card>
+        </>}
 
-      <Card className="max-xl:order-first">
-        <SectionHead title="New reminder" />
-        <form onSubmit={add} className="grid gap-5">
-          <Field label="What to remind you about"><Input id="rem-message" name="message" required maxLength={300} placeholder="Finish the scheduling worksheet" /></Field>
-          {subjects && <Field label="Subject">
-            <Select name="subject" className="w-full"><option value="">Not about one subject</option>{subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
-          </Field>}
-          <Field label="When"><Input id="rem-when" name="dueDate" type="datetime-local" required /></Field>
-          <Field label="How" hint={configuredChannels.length > 1 ? "In the app needs IntelliPrep open, the others arrive even when it's closed" : 'Delivered in the app while IntelliPrep is open'}>
-            <Select id="rem-channel" name="channel" className="w-full">
-              {configuredChannels.map(c => {
-                const why = channelState(c);
-                return <option key={c} value={c} disabled={!!why}>{CHANNEL_LABEL[c]}{why ? ` (${why})` : ''}</option>;
-              })}
-            </Select>
-          </Field>
-          <Button type="submit" className="justify-self-start xl:justify-self-end" isLoading={saving} disabled={offline}>Add reminder</Button>
-        </form>
-      </Card>
-    </div>
+      {adding && (
+        <Modal title="New reminder" onClose={() => setAdding(false)}>
+          <form onSubmit={add} className="grid gap-5 pb-3">
+            <Field label="What to remind you about"><Input name="message" required maxLength={300} placeholder="Finish the scheduling worksheet" /></Field>
+            <Field label="When"><Input name="dueDate" type="datetime-local" required /></Field>
+            {subjects && <Field label="Subject">
+              <Select name="subject" className="w-full"><option value="">Not about one subject</option>{subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
+            </Field>}
+            <Field label="How" hint="In the app only works while IntelliPrep is open">
+              <Select name="channel" className="w-full">
+                {configuredChannels.map(c => {
+                  const why = channelState(c);
+                  return <option key={c} value={c} disabled={!!why}>{CHANNEL_LABEL[c]}{why ? ` (${why})` : ''}</option>;
+                })}
+              </Select>
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setAdding(false)}>Cancel</Button>
+              <Button type="submit" isLoading={saving}>Add reminder</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
   );
 };

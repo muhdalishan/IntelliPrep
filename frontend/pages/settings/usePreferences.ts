@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getPreferences, NotificationPreferences, updatePreferences } from '../../services/reminderService';
+import { getPreferences, lastPreferences, NotificationPreferences, updatePreferences } from '../../services/reminderService';
 import { notify } from '../../components/Feedback';
 import { problem } from './SettingsSection';
 
@@ -13,7 +13,7 @@ export interface Preferences {
 }
 
 export const usePreferences = (): Preferences => {
-  const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
+  const [prefs, setPrefs] = useState<NotificationPreferences | null>(() => lastPreferences() ?? null);
   const [failed, setFailed] = useState(false);
 
   const reload = useCallback(async () => {

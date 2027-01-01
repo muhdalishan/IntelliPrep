@@ -1,11 +1,11 @@
 import { AssistantAction, AssistantSuggestion, AssistantTurn, loadSubjects } from '../../services/assistantService';
 import { formatDue } from '../../services/studyStore';
 
-// Nova's messages, and the words for what it did or offers to do.
+// Ollie's messages, and the words for what it did or offers to do.
 
 const SECTION_NAMES: Record<string, string> = {
-  dashboard: 'your dashboard', overview: 'Overview', upload: 'Documents', summary: 'Summaries', flashcards: 'Flashcards',
-  diagrams: 'Diagrams', quiz: 'Quiz', exam: 'Timed Exam', 'weak-topics': 'Weak Topics', 'guess-engine': 'Exam Guess', studyroom: 'Study groups',
+  dashboard: 'your dashboard', overview: 'Overview', upload: 'Notes', studio: 'Studio', summary: 'Summaries', flashcards: 'Flashcards',
+  quiz: 'Quiz', exam: 'Mock exams', exams: 'Mock exams', mindmap: 'Mind map', progress: 'Progress', 'weak-topics': 'Weak Topics', 'guess-engine': 'Likely topics', studyroom: 'Study groups',
   kanban: 'Planner', moodboard: 'Boards', reminders: 'Reminders',
 };
 
@@ -22,11 +22,15 @@ export interface Message extends AssistantTurn {
   followUps?: string[];
 }
 
-export const STORE_KEY = 'nova_chat';
+const STORE_KEY = 'nova_chat';
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
 export const loadChat = (): Message[] => {
   try { return JSON.parse(sessionStorage.getItem(STORE_KEY) || '[]'); } catch { return []; }
+};
+
+export const saveChat = (messages: Message[]) => {
+  try { sessionStorage.setItem(STORE_KEY, JSON.stringify(messages.slice(-40))); } catch { /* storage full */ }
 };
 
 const subjectNames = (accountNames: Record<string, string>) =>

@@ -51,6 +51,16 @@ const fileUrl = (groupId: string, file: GroupAttachment) => {
   return urls.get(file.id)!;
 };
 
+/** Uses a file that is already here instead of downloading it: one being sent, or the id it was shown under before. */
+export const keepFileUrl = (id: string, from: Blob | string) => {
+  const url = typeof from === 'string' ? urls.get(from) : Promise.resolve(URL.createObjectURL(from));
+  if (url) urls.set(id, url);
+};
+export const dropFileUrl = (id: string) => {
+  void urls.get(id)?.then(url => URL.revokeObjectURL(url));
+  urls.delete(id);
+};
+
 export const useFileUrl = (groupId: string, file: GroupAttachment, enabled: boolean) => {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -59,7 +69,7 @@ export const useFileUrl = (groupId: string, file: GroupAttachment, enabled: bool
     let live = true;
     fileUrl(groupId, file).then(u => live && setUrl(u)).catch(() => live && setFailed(true));
     return () => { live = false; };
-  }, [groupId, file, enabled]);
+  }, [groupId, file.id, enabled]); // eslint-disable-line react-hooks/exhaustive-deps -- the same file can arrive as a new object
   return { url, failed };
 };
 
@@ -111,7 +121,7 @@ export const MediaViewer: React.FC<{ groupId: string; file: GroupAttachment; onC
 export const Thumb: React.FC<{ groupId: string; file: GroupAttachment; onOpen: () => void; className?: string }> = ({ groupId, file, onOpen, className }) => {
   const { url, failed } = useFileUrl(groupId, file, true);
   return (
-    <button type="button" onClick={onOpen} aria-label={`Open ${file.filename}`} className={cn('grid place-items-center overflow-hidden rounded-[24px] bg-field text-muted', className)}>
+    <button type="button" onClick={onOpen} aria-label={`Open ${file.filename}`} className={cn('grid place-items-center overflow-hidden rounded-panel bg-wash text-muted', className)}>
       {url ? <img src={url} alt={file.filename} className="h-full w-full object-cover transition-opacity duration-150 hover:opacity-90" />
         : failed ? <FileImage className="h-6 w-6" strokeWidth={1.75} /> : <Spinner />}
     </button>
@@ -121,10 +131,10 @@ export const Thumb: React.FC<{ groupId: string; file: GroupAttachment; onOpen: (
 const VideoTile: React.FC<{ groupId: string; file: GroupAttachment }> = ({ groupId, file }) => {
   const [play, setPlay] = useState(false);
   const { url, failed } = useFileUrl(groupId, file, play);
-  if (play && url) return <video src={url} controls autoPlay className="w-[360px] max-w-full rounded-[24px] bg-tube" />;
+  if (play && url) return <video src={url} controls autoPlay className="w-[360px] max-w-full rounded-panel bg-tube" />;
   return (
-    <button type="button" onClick={() => setPlay(true)} aria-label={`Play ${file.filename}`} className="relative grid aspect-video w-[360px] max-w-full place-items-center overflow-hidden rounded-[24px] bg-tube text-white">
-      <span className="grid h-16 w-16 place-items-center rounded-full bg-done text-on">{play && !failed ? <Spinner /> : <Play className="ml-1 h-6 w-6 fill-current" strokeWidth={0} />}</span>
+    <button type="button" onClick={() => setPlay(true)} aria-label={`Play ${file.filename}`} className="relative grid aspect-video w-[360px] max-w-full place-items-center overflow-hidden rounded-panel bg-tube text-white">
+      <span className="grid h-12 w-12 place-items-center rounded-full bg-done text-on">{play && !failed ? <Spinner /> : <Play className="ml-0.5 h-5 w-5 fill-current" strokeWidth={0} />}</span>
       <span className="absolute inset-x-5 bottom-3.5 truncate text-left text-[15px] text-soft">{failed ? "Couldn't load this video" : `${file.filename}, ${formatSize(file.size_bytes)}`}</span>
     </button>
   );
@@ -133,15 +143,15 @@ const VideoTile: React.FC<{ groupId: string; file: GroupAttachment }> = ({ group
 export const FileCard: React.FC<{ groupId: string; file: GroupAttachment; onPreview?: () => void; className?: string }> = ({ groupId, file, onPreview, className }) => {
   const { icon: Icon, label } = KIND[mediaKind(file.content_type, file.filename)];
   return (
-    <div className={cn('flex w-full items-center gap-3 rounded-[24px] bg-field py-2.5 pl-4 pr-2', className)}>
+    <div className={cn('flex w-full items-center gap-3 rounded-panel bg-wash py-2 pl-3.5 pr-1.5', className)}>
       <Icon className="h-5 w-5 shrink-0 text-muted" strokeWidth={1.75} />
       <div className="min-w-0 flex-1 leading-tight">
-        <p className="line-clamp-3 [overflow-wrap:anywhere]" title={file.filename}>{file.filename}</p>
+        <p className="line-clamp-2 [overflow-wrap:anywhere]" title={file.filename}>{file.filename}</p>
         <p className="mt-0.5 text-[15px] text-muted">{label}, {formatSize(file.size_bytes)}</p>
       </div>
       <div className="flex shrink-0">
-        {onPreview && <IconButton size="sm" className="hover:bg-line" icon={Maximize2} label={`Preview ${file.filename}`} onClick={onPreview} />}
-        <IconButton size="sm" className="hover:bg-line" icon={Download} label={`Download ${file.filename}`} onClick={() => downloadFile(groupId, file)} />
+        {onPreview && <IconButton size="sm" className="hover:bg-hollow/25" icon={Maximize2} label={`Preview ${file.filename}`} onClick={onPreview} />}
+        <IconButton size="sm" className="hover:bg-hollow/25" icon={Download} label={`Download ${file.filename}`} onClick={() => downloadFile(groupId, file)} />
       </div>
     </div>
   );
@@ -156,14 +166,14 @@ export const MessageMedia: React.FC<{ groupId: string; files: GroupAttachment[];
     <>
       {images.length > 0 && (
         <div className={cn('grid w-[360px] max-w-full gap-1.5', !single && 'grid-cols-2')}>
-          {images.map((file, i) => <Thumb key={file.id} groupId={groupId} file={file} onOpen={() => onOpen(file)} className={single ? 'aspect-[4/3]' : images.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : 'aspect-square'} />)}
+          {images.map((file, i) => <Thumb key={i} groupId={groupId} file={file} onOpen={() => onOpen(file)} className={single ? 'aspect-[4/3]' : images.length === 3 && i === 0 ? 'col-span-2 aspect-[2/1]' : 'aspect-square'} />)}
         </div>
       )}
-      {rest.map(file => {
+      {rest.map((file, i) => {
         const kind = mediaKind(file.content_type, file.filename);
-        if (kind === 'video') return <VideoTile key={file.id} groupId={groupId} file={file} />;
-        if (kind === 'audio') return <VoiceNote key={file.id} groupId={groupId} file={file} />;
-        return <FileCard key={file.id} groupId={groupId} file={file} onPreview={kind === 'pdf' ? () => onOpen(file) : undefined} className="w-[340px] max-w-full" />;
+        if (kind === 'video') return <VideoTile key={i} groupId={groupId} file={file} />;
+        if (kind === 'audio') return <VoiceNote key={i} groupId={groupId} file={file} />;
+        return <FileCard key={i} groupId={groupId} file={file} onPreview={kind === 'pdf' ? () => onOpen(file) : undefined} className="w-[340px] max-w-full" />;
       })}
     </>
   );

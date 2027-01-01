@@ -37,6 +37,7 @@ const rememberStudent = (session: Session) => {
   const previous = localStorage.getItem(OWNER_KEY);
   if (previous && previous !== user.id) {
     Object.keys(localStorage).filter(k => STUDENT_KEYS.test(k)).forEach(k => localStorage.removeItem(k));
+    sessionStorage.clear(); // Ollie's chat
   }
   localStorage.setItem(OWNER_KEY, user.id);
   if (user.email) localStorage.setItem('userEmail', user.email);
@@ -99,6 +100,7 @@ const friendly = (message: string) => {
   if (/password should be at least/i.test(message)) return 'Use a password of at least 8 characters.';
   if (/failed to fetch|network|load failed/i.test(message)) return "Can't reach the sign-in service. Check your internet and try again.";
   if (/rate limit|too many/i.test(message)) return 'Too many attempts. Wait a minute and try again.';
+  if (/banned/i.test(message)) return 'This account is blocked. Contact your IntelliPrep admin.';
   return message;
 };
 
@@ -192,6 +194,8 @@ export const signOut = async () => {
   localStorage.removeItem(LOCAL_FLAG);
   if (supabase) await supabase.auth.signOut();
   emit();
+  // Ollie's chat goes last: a live talk still saves what was said while the page closes.
+  window.addEventListener('pagehide', () => sessionStorage.clear());
   // Drops everything the open page had loaded for this student.
   window.location.assign('/');
 };

@@ -4,9 +4,9 @@ import { usePersistentState } from '../../hooks/usePersistentState';
 import { useWeakTopics } from '../../hooks/useWeakTopics';
 import { generateQuiz, notesPayload } from '../../services/aiService';
 import { logStudyDay } from '../../services/studyStore';
-import { createQuiz, getQuiz, listQuizzes, SavedQuiz, savedAt } from '../../services/studyService';
+import { createQuiz, getQuiz, isMockExam, listQuizzes, SavedQuiz, savedAt } from '../../services/studyService';
 import { QuizQuestion } from '../../types';
-import { Material } from './useMaterial';
+import { Choice, Material } from './useMaterial';
 
 export type Weak = ReturnType<typeof useWeakTopics>;
 export interface LocalResult { id: string; doc: string[]; score: number; total: number; date: string; questions?: QuizQuestion[]; title?: string }
@@ -35,6 +35,7 @@ export const useQuiz = (subjectId: string, onAccount: boolean, material: Materia
   const [current, setCurrent] = useState(0);
   const [answers, setAnswers] = useState<number[]>([]);
   const [finished, setFinished] = useState(false);
+  const [named, setNamed] = useState('');
   const [earlier, setEarlier] = usePersistentState<LocalResult[]>(`ip_quizzes_${subjectId}`, () => []);
 
   const score = answers.filter((chosen, i) => chosen === questions[i]?.correctIndex).length;
@@ -50,28 +51,42 @@ export const useQuiz = (subjectId: string, onAccount: boolean, material: Materia
   };
 
   /** New questions without opening the quiz, for the timed exam. */
-  const write = async (): Promise<QuizQuestion[]> => {
-    if (!material.ready || busy) return [];
+  const write = async (from: Choice = material.choice): Promise<QuizQuestion[]> => {
+    if (busy) return [];
     setBusy(true);
-    const made = await generateQuiz(material.source.text, material.source.focus, weak.topics.map(w => w.name));
+    let text: string;
+    try { text = await material.textFor(from.picked); }
+    catch (error) {
+      notify(`Couldn't read your notes. ${error instanceof Error ? error.message : ''}`, 'error');
+      setBusy(false);
+      return [];
+    }
+    const made = await generateQuiz(text, from.topic.trim() || undefined, weak.topics.map(w => w.name));
     if (made.length) { setQuestions(made); setActive(false); }
     setBusy(false);
     return made;
   };
 
-  const make = async () => {
+  /** Makes one quiz from everything in `from` and opens it. Resolves to whether it worked. */
+  const make = async (from: Choice = material.choice, name = ''): Promise<boolean> => {
+    // What the result is filed under.
+    material.choose(from);
+    const title = name.trim() || material.titleFor('quiz', from);
+    setNamed(title);
     if (!onAccount) {
-      const made = await write();
+      const made = await write(from);
       if (made.length) start(made);
-      return;
+      return made.length > 0;
     }
-    if (!material.ready || busy) return;
+    if (busy) return false;
     setBusy(true);
     try {
-      openSaved(await createQuiz(subjectId, notesPayload(material.source.text), material.source.focus, material.titleFor('quiz'), (await material.documentIds()) ?? []));
+      openSaved(await createQuiz(subjectId, notesPayload(await material.textFor(from.picked)), from.topic.trim() || undefined, title, (await material.documentIds(from.picked)) ?? []));
       setVersion(v => v + 1);
+      return true;
     } catch (error) {
       notify(`Couldn't make a quiz. ${error instanceof Error ? error.message : ''}`, 'error');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -84,7 +99,7 @@ export const useQuiz = (subjectId: string, onAccount: boolean, material: Materia
       return;
     }
     try {
-      const [latest] = await listQuizzes(subjectId);
+      const latest = (await listQuizzes(subjectId)).find(q => !isMockExam(q));
       if (latest) openSaved(await getQuiz(latest.id));
       else notify('No saved quizzes yet, make one first', 'info');
     } catch (error) {
@@ -102,7 +117,7 @@ export const useQuiz = (subjectId: string, onAccount: boolean, material: Materia
     if (current < questions.length - 1) { setCurrent(c => c + 1); return; }
     setFinished(true);
     logStudyDay();
-    setEarlier(all => [{ id: crypto.randomUUID(), doc: material.picked, score, total: questions.length, questions, title: material.titleFor('quiz'), date: savedAt(new Date().toISOString()) }, ...all]);
+    setEarlier(all => [{ id: crypto.randomUUID(), doc: material.picked, score, total: questions.length, questions, title: named || material.titleFor('quiz'), date: savedAt(new Date().toISOString()) }, ...all]);
   };
 
   const removeLocal = (id: string) => setEarlier(all => all.filter(q => q.id !== id));

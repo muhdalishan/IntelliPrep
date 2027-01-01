@@ -66,9 +66,9 @@ def send(headers, message="hey", **extra):
 
 def test_passes_context_and_name_to_the_model(decide, headers) -> None:
     calls = decide(decision("Hi!", actions=[]))
-    response = send(headers, "what can you do", assistant_name="Nova", current_subject_id="2")
+    response = send(headers, "what can you do", assistant_name="Ollie", current_subject_id="2")
     assert response.status_code == 200
-    assert "You are Nova" in calls[0]["instructions"]
+    assert "You are Ollie" in calls[0]["instructions"]
     assert "Current local time: 2026-11-02T21:15 Mon" in calls[0]["input"]
     assert "Current subject: Data Structures (id 2)" in calls[0]["input"]
     assert "id 3: Calculus II" in calls[0]["input"]

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Download } from 'lucide-react';
-import { Button, EmptyState, IconButton, Modal, Spinner } from './UIComponents';
+import { Download, FolderInput } from 'lucide-react';
+import { RowMenu } from './RowMenu';
+import { Button, EmptyState, Modal, Spinner } from './UIComponents';
 import { ResourceKind, SharedResource } from '../services/groupService';
 import { SharedDeck } from './groups/SharedDeck';
 import { SharedQuiz } from './groups/SharedQuiz';
@@ -26,26 +27,30 @@ const sizeOf = (resource: SharedResource) => {
 /** How a shared item shows inside a chat message. */
 export const ResourceCard: React.FC<{ resource: SharedResource; onOpen: () => void; onSave?: () => void; onDownload?: () => void }> = ({ resource, onOpen, onSave, onDownload }) => {
   const { label, action } = RESOURCE[resource.kind];
+  const more = [
+    ...(onSave && resource.kind !== 'document' ? [{ label: 'Save to a subject', icon: FolderInput, onSelect: onSave }] : []),
+    ...(onDownload ? [{ label: 'Download', icon: Download, onSelect: onDownload }] : []),
+  ];
   return (
-    <div className="w-[360px] max-w-full rounded-[28px] bg-field p-5">
-      <h3 className="line-clamp-3 text-[20px] [overflow-wrap:anywhere]">{resource.title}</h3>
-      <p className="mt-1 text-muted">{[label, sizeOf(resource), resource.subject].filter(Boolean).join(', ')}</p>
-      {resource.kind === 'summary' && <p className="mt-3 line-clamp-3 text-[16px]">{resource.content.replace(/^#+\s*/gm, '').replace(/\n+/g, ' ').slice(0, 220)}</p>}
-      <div className="mt-4 flex items-center gap-1.5">
-        {resource.kind !== 'document' && <Button size="sm" variant="secondary" className="bg-panel" onClick={onOpen}>{action}</Button>}
-        {onSave && <Button size="sm" variant="secondary" className={resource.kind === 'document' ? 'bg-panel' : 'text-muted hover:text-ink'} title="Save a copy to one of your subjects" onClick={onSave}>Save</Button>}
-        {onDownload && <IconButton size="sm" icon={Download} label={`Download ${resource.title}`} className="-mr-1.5 ml-auto hover:bg-line" onClick={onDownload} />}
+    <div className="w-[320px] max-w-full rounded-panel bg-wash p-4">
+      <h3 className="line-clamp-3 [overflow-wrap:anywhere]">{resource.title}</h3>
+      <p className="mt-0.5 text-[15px] text-muted">{[label, sizeOf(resource), resource.subject].filter(Boolean).join(', ')}</p>
+      {resource.kind === 'summary' && <p className="mt-2 line-clamp-2 text-[15px]">{resource.content.replace(/^#+\s*/gm, '').replace(/\n+/g, ' ').slice(0, 220)}</p>}
+      <div className="mt-3 flex items-center justify-between">
+        {resource.kind === 'document' ? onSave && <Button size="sm" variant="secondary" className="bg-panel" onClick={onSave}>Save</Button>
+          : <Button size="sm" variant="secondary" className="bg-panel" onClick={onOpen}>{action}</Button>}
+        {more.length > 0 && <RowMenu label={`More for ${resource.title}`} items={more} className="-mr-2" />}
       </div>
     </div>
   );
 };
 
 const SummaryText: React.FC<{ content: string }> = ({ content }) => (
-  <div className="max-w-[42em] pb-4 text-[18px] leading-[1.55] [overflow-wrap:anywhere]">
+  <div className="max-w-[42em] pb-4 text-[17px] leading-[1.55] [overflow-wrap:anywhere]">
     {content.split('\n').map((line, i) => {
       const text = line.trim();
       if (!text) return null;
-      if (/^#{1,6}\s/.test(text)) return <h3 key={i} className="mb-2 mt-7 text-[21px] first:mt-0">{text.replace(/^#+\s*/, '')}</h3>;
+      if (/^#{1,6}\s/.test(text)) return <h3 key={i} className="mb-2 mt-6 text-[18px] first:mt-0">{text.replace(/^#+\s*/, '')}</h3>;
       if (/^[-*•]\s/.test(text)) return <p key={i} className="mb-1.5 ml-5 list-item list-disc pl-1">{text.replace(/^[-*•]\s*/, '')}</p>;
       return <p key={i} className="mb-3">{text}</p>;
     })}
@@ -79,18 +84,15 @@ export const SaveToSubjectDialog: React.FC<{
   return (
     <Modal title="Save to a subject" note={<span className="[overflow-wrap:anywhere]">{title}</span>} onClose={onClose}>
       {!subjects.length ? <EmptyState title="Add a subject first" note="You need a subject of your own to save this in" /> : (
-        <>
-          <ul className="grid gap-1 rounded-[34px] bg-tube p-2">
+          <ul className="-mx-3 pb-3">
             {subjects.map(subject => (
               <li key={subject.id}>
-                <button type="button" disabled={saving !== null} onClick={() => save(subject.id)} className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-[26px] px-5 py-2 text-left text-white hover:bg-white/10 focus-visible:outline-offset-[-3px] focus-visible:outline-white">
+                <button type="button" disabled={saving !== null} onClick={() => save(subject.id)} className="flex min-h-11 w-full items-center justify-between gap-3 rounded-card px-3 py-2 text-left hover:bg-wash focus-visible:outline-offset-[-2px]">
                   <span className="min-w-0 [overflow-wrap:anywhere]">{subject.name}</span>{saving === subject.id && <Spinner />}
                 </button>
               </li>
             ))}
           </ul>
-          <p className="py-4 text-muted">It becomes your own copy, with its own scores and review days</p>
-        </>
       )}
     </Modal>
   );

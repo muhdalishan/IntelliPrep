@@ -34,6 +34,14 @@ from app.core import files as file_store
 from app.core import llm
 from app.core.config import get_settings
 from app.core.security import CurrentUser, get_current_user
+from app.core.usage import (
+    DatabaseUsageStore,
+    UsageStore,
+    check_quota,
+    get_usage_store,
+    metered,
+    read_allowance,
+)
 from app.db.errors import db_errors
 from app.db.session import Sessions, UserDb, get_sessionmaker, service_session, user_session
 from app.modules.documents.router import add_document
@@ -415,7 +423,7 @@ def _transcribable(content_type: str) -> bool:
 
 
 async def _start_transcript(
-    group_id: UUID, attachment_id: UUID, filename: str, content_type: str, data: bytes
+    user_id: str, group_id: UUID, attachment_id: UUID, filename: str, content_type: str, data: bytes
 ) -> None:
     """Starts writing out a voice note without holding up the request.
 
@@ -423,17 +431,28 @@ async def _start_transcript(
     message is saved and shown straight away, and the transcript follows a few seconds later.
     """
     background_work.spawn(
-        _transcribe_voice_note(group_id, attachment_id, filename, content_type, data)
+        _transcribe_voice_note(user_id, group_id, attachment_id, filename, content_type, data)
     )
 
 
+async def _write_out(user_id: str, data: bytes, filename: str, content_type: str) -> str | None:
+    """What was said, paid for by the student who sent it. None when they have no AI left: the
+    note itself is still sent."""
+    store = DatabaseUsageStore(get_sessionmaker())
+    allowance = await read_allowance(store, user_id)
+    if allowance.plan.paused or not allowance.remaining:
+        return None
+    async with metered(store, user_id, "voice"):
+        return (await llm.transcribe(data, filename, content_type))[:20_000]
+
+
 async def _transcribe_voice_note(
-    group_id: UUID, attachment_id: UUID, filename: str, content_type: str, data: bytes
+    user_id: str, group_id: UUID, attachment_id: UUID, filename: str, content_type: str, data: bytes
 ) -> None:
     """Writes out a voice note after it's posted, then shows the text to everyone in the group."""
     try:
-        transcript: str | None = (await llm.transcribe(data, filename, content_type))[:20_000]
-        outcome = "done"
+        transcript = await _write_out(user_id, data, filename, content_type)
+        outcome = "failed" if transcript is None else "done"
     except Exception:
         log.warning("Transcribing voice note %s failed", attachment_id, exc_info=True)
         transcript, outcome = None, "failed"
@@ -697,7 +716,9 @@ async def post_files(
             )
             attachments.append(Attachment(**saved))
             if _transcribable(kind):
-                background.add_task(_start_transcript, group_id, saved["id"], name, kind, data)
+                background.add_task(
+                    _start_transcript, user.id, group_id, saved["id"], name, kind, data
+                )
     author = (
         await db.execute(
             text("select full_name from group_member_list(:gid) where user_id = :uid"),
@@ -1047,11 +1068,12 @@ async def save_to_subject(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     sessions: Sessions,
     background: BackgroundTasks,
+    store: Annotated[UsageStore, Depends(get_usage_store)],
 ) -> Saved:
     """Copies something shared in the chat into one of your subjects, as your own.
 
     Decks get fresh review schedules, quizzes can be taken and scored, summaries open in the
-    Summary tab, and files (PDFs and text) are indexed so Ask notes and Nova can use them.
+    Summary tab, and files (PDFs and text) are indexed so Ask notes and Ollie can use them.
     """
     async with user_session(sessions, user) as db:
         message = (
@@ -1114,9 +1136,12 @@ async def save_to_subject(
                 detail="Only PDFs and text files can be saved to a subject. Download it instead.",
             )
         data = await file_store.load(file["data"], file["storage_path"])
-        document = await add_document(
-            sessions, user, background, body.subject_id, file["filename"], data
-        )
+        # Reading and indexing it uses AI, as an upload does.
+        await check_quota(store, user.id)
+        async with metered(store, user.id, "documents"):
+            document = await add_document(
+                sessions, user, background, body.subject_id, file["filename"], data
+            )
         return Saved(
             kind="document", id=document.id, subject_id=body.subject_id, title=document.filename
         )

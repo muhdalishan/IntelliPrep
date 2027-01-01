@@ -159,16 +159,12 @@ def test_workspace_validation_and_missing_member_404(client, students) -> None:
     group = client.post("/api/groups", json={"name": "Algo"}, headers=alice).json()
     fake_member = "00000000-0000-0000-0000-000000000001"
     assert (
-        client.delete(
-            f"/api/groups/{group['id']}/members/{fake_member}", headers=alice
-        ).status_code
+        client.delete(f"/api/groups/{group['id']}/members/{fake_member}", headers=alice).status_code
         == 404
     )
     # Non-member calling DELETE member gets 404
     assert (
-        client.delete(
-            f"/api/groups/{group['id']}/members/{fake_member}", headers=bob
-        ).status_code
+        client.delete(f"/api/groups/{group['id']}/members/{fake_member}", headers=bob).status_code
         == 404
     )
     # Lead removing self gets 403
@@ -177,6 +173,57 @@ def test_workspace_validation_and_missing_member_404(client, students) -> None:
         client.delete(f"/api/groups/{group['id']}/members/{alice_id}", headers=alice).status_code
         == 403
     )
+
+
+def test_task_tags(client, students) -> None:
+    alice, bob, _ = students
+    subject = client.post("/api/workspace/subjects", json={"name": "OS"}, headers=alice).json()
+    tasks = f"/api/workspace/subjects/{subject['id']}/tasks"
+    exam = {"name": "Exam", "color": "orange"}
+    plain = client.post(tasks, json={"title": "Plain"}, headers=alice).json()
+    assert plain["tags"] == []
+    made = client.post(
+        tasks,
+        json={"title": "Tagged", "tags": [{"name": " exam ", "color": "blue"}, exam]},
+        headers=alice,
+    )
+    assert made.status_code == 201
+    assert made.json()["tags"] == [exam]  # the same name twice is one tag
+
+    one = f"/api/workspace/tasks/{made.json()['id']}"
+    # Moving a task leaves its tags alone; an empty list clears them.
+    moved = client.patch(one, json={"status": "learning"}, headers=alice).json()
+    assert (moved["status"], moved["tags"]) == ("learning", [exam])
+    everything = client.get("/api/workspace/tasks", headers=alice).json()
+    assert {t["title"]: t["tags"] for t in everything} == {"Plain": [], "Tagged": [exam]}
+    assert client.patch(one, json={"tags": []}, headers=bob).status_code == 404
+    assert client.patch(one, json={"tags": []}, headers=alice).json()["tags"] == []
+
+    for bad in (
+        [{"name": "x", "color": "url(evil)"}],
+        [{"name": "  ", "color": "blue"}],
+        [{"name": "a" * 25, "color": "blue"}],
+        [{"name": str(n), "color": "blue"} for n in range(6)],
+    ):
+        assert (
+            client.post(tasks, json={"title": "t", "tags": bad}, headers=alice).status_code == 422
+        )
+
+
+def test_tasks_work_before_the_tags_column_exists(client, students, monkeypatch) -> None:
+    from app.modules.workspace import router
+
+    alice, _, _ = students
+    subject = client.post("/api/workspace/subjects", json={"name": "DB"}, headers=alice).json()
+    tasks = f"/api/workspace/subjects/{subject['id']}/tasks"
+    # A row without the key is what an older database gives back.
+    monkeypatch.setattr(
+        router, "TASK_COLUMNS", router.TASK_COLUMNS.replace("-> 'tags'", "-> 'not_there'")
+    )
+    made = client.post(tasks, json={"title": "Old database"}, headers=alice)
+    assert made.status_code == 201
+    assert made.json()["tags"] == []
+    assert client.get(tasks, headers=alice).json()[0]["tags"] == []
 
 
 def test_clear_errors_for_wrong_code_and_someone_elses_subject(client, students) -> None:

@@ -31,7 +31,7 @@ const Start: React.FC<{ nova: Nova }> = ({ nova }) => (
   </div>
 );
 
-/** What Nova did, and where its answer came from. */
+/** What Ollie did, and where its answer came from. */
 const Receipts: React.FC<{ message: Message }> = ({ message }) => {
   const done = message.receipts?.filter(r => r.kind !== 'source') ?? [];
   const sources = message.receipts?.filter(r => r.kind === 'source') ?? [];
@@ -65,7 +65,7 @@ const Receipts: React.FC<{ message: Message }> = ({ message }) => {
   );
 };
 
-/** Something Nova noticed that may be worth keeping. */
+/** Something Ollie noticed that may be worth keeping. */
 const OfferCard: React.FC<{ nova: Nova; message: Message; offer: Offer }> = ({ nova, message, offer }) => (
   <div className="rounded-[20px] bg-field p-4 pl-5">
     <p className="text-[15px] text-muted">{offer.reason || 'Worth keeping?'}</p>

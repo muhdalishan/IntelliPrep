@@ -14,9 +14,9 @@ const PendingFile: React.FC<{ item: Pending; onRemove: () => void }> = ({ item, 
   const kind = mediaKind(item.file.type, item.file.name);
   const Icon = KIND[kind].icon;
   return (
-    <li className="animate-in flex h-16 max-w-60 shrink-0 items-center gap-3 rounded-card bg-panel pl-2 pr-1">
-      {item.preview && kind === 'image' ? <img src={item.preview} alt="" className="h-12 w-12 shrink-0 rounded-[12px] object-cover" />
-        : item.preview ? <video src={item.preview} muted className="h-12 w-16 shrink-0 rounded-[12px] object-cover" />
+    <li className="animate-in flex h-14 max-w-60 shrink-0 items-center gap-3 rounded-card bg-panel pl-2 pr-1">
+      {item.preview && kind === 'image' ? <img src={item.preview} alt="" className="h-10 w-10 shrink-0 rounded-item object-cover" />
+        : item.preview ? <video src={item.preview} muted className="h-10 w-14 shrink-0 rounded-item object-cover" />
         : <Icon className="ml-2 h-5 w-5 shrink-0" strokeWidth={1.75} />}
       <span className="min-w-0 flex-1 text-[15px] leading-tight">
         <span className="block truncate">{item.file.name}</span>
@@ -27,7 +27,7 @@ const PendingFile: React.FC<{ item: Pending; onRemove: () => void }> = ({ item, 
   );
 };
 
-const AddMenu: React.FC<{ items: { label: string; icon: LucideIcon; run: () => void }[]; disabled: boolean }> = ({ items, disabled }) => {
+const AddMenu: React.FC<{ items: { label: string; icon: LucideIcon; run: () => void }[] }> = ({ items }) => {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -47,12 +47,12 @@ const AddMenu: React.FC<{ items: { label: string; icon: LucideIcon; run: () => v
   };
   return (
     <div ref={box} className="relative" onKeyDown={onKey}>
-      <IconButton icon={Plus} label="Add to your message" disabled={disabled} aria-haspopup="menu" aria-expanded={open} className="text-ink hover:bg-line" onClick={() => setOpen(!open)} />
+      <IconButton icon={Plus} label="Add to your message" aria-haspopup="menu" aria-expanded={open} className="hover:bg-hollow/25" onClick={() => setOpen(!open)} />
       {open && (
-        <div role="menu" aria-label="Add to your message" className="animate-in absolute bottom-full left-0 z-20 mb-3 grid w-72 gap-1 rounded-[32px] bg-tube p-2 text-white shadow-[0_0_0_4px_rgb(var(--panel))]">
+        <div role="menu" aria-label="Add to your message" className="animate-in absolute bottom-full left-0 z-20 mb-2 w-max rounded-card bg-panel p-1 shadow-[0_4px_16px_rgba(0,0,0,.18)] dark:bg-field">
           {items.map(({ label, icon: Icon, run }) => (
-            <button key={label} type="button" role="menuitem" onClick={() => { setOpen(false); run(); }} className="flex h-12 items-center gap-3.5 rounded-full px-4 text-left hover:bg-white/10 focus-visible:outline-offset-[-3px] focus-visible:outline-white">
-              <Icon className="h-5 w-5 text-soft" strokeWidth={1.75} />{label}
+            <button key={label} type="button" role="menuitem" onClick={() => { setOpen(false); run(); }} className="flex h-[var(--control)] w-full items-center gap-2.5 rounded-item px-3 text-left text-[15px] hover:bg-wash focus-visible:outline-offset-[-2px]">
+              <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />{label}
             </button>
           ))}
         </div>
@@ -67,8 +67,8 @@ interface ComposerProps {
   replyTo: GroupMessage | null;
   onCancelReply: () => void;
   files: { pending: Pending[]; add: (files: FileList | File[]) => void; remove: (id: string) => void; clear: () => void };
-  /** Resolves true once sent. */
-  onSend: (text: string, files: File[]) => Promise<boolean>;
+  /** Takes the message; it is sent in the background. */
+  onSend: (text: string, files: File[]) => void;
   onShare: () => void;
   onTyping: () => void;
   input: React.RefObject<HTMLTextAreaElement | null>;
@@ -76,7 +76,6 @@ interface ComposerProps {
 
 export const Composer: React.FC<ComposerProps> = ({ groupName, me, replyTo, onCancelReply, files, onSend, onShare, onTyping, input }) => {
   const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const { pending } = files;
   const empty = !draft.trim() && pending.length === 0;
@@ -88,16 +87,13 @@ export const Composer: React.FC<ComposerProps> = ({ groupName, me, replyTo, onCa
     el.style.height = `${Math.min(el.scrollHeight, TALLEST)}px`;
   }, [draft, input]);
 
-  const send = async () => {
-    if (sending || empty) return;
-    setSending(true);
-    if (await onSend(draft.trim(), pending.map(p => p.file))) {
-      setDraft('');
-      onCancelReply();
-      files.clear();
-      input.current?.focus();
-    }
-    setSending(false);
+  const send = () => {
+    if (empty) return;
+    onSend(draft.trim(), pending.map(p => p.file));
+    setDraft('');
+    onCancelReply();
+    files.clear();
+    input.current?.focus();
   };
 
   // Voice notes: record in the browser, then send like any other file.
@@ -106,9 +102,8 @@ export const Composer: React.FC<ComposerProps> = ({ groupName, me, replyTo, onCa
     const file = await recorder.stop();
     if (!file) { notify('Nothing was recorded.', 'info'); return; }
     if (file.size > MAX_BYTES) { notify('That voice note is over 10 MB.', 'error'); return; }
-    setSending(true);
-    if (await onSend('', [file])) onCancelReply();
-    setSending(false);
+    onSend('', [file]);
+    onCancelReply();
   };
 
   const pick = (accept: string) => {
@@ -119,36 +114,35 @@ export const Composer: React.FC<ComposerProps> = ({ groupName, me, replyTo, onCa
 
   return (
     <div className="shrink-0 px-2 pb-2 lg:px-4 lg:pb-4">
-      <div className="rounded-[32px] bg-field transition-shadow focus-within:shadow-[0_0_0_3px_rgb(var(--here))]">
+      <div className="rounded-[24px] bg-wash transition-shadow focus-within:shadow-[0_0_0_2px_rgb(var(--hereink))]">
         {replyTo && (
           <div className="flex items-center gap-3 pl-5 pr-2 pt-2">
-            <p className="min-w-0 flex-1 truncate text-[16px] text-muted">
+            <p className="min-w-0 flex-1 truncate text-[15px] text-muted">
               <span className="font-medium text-ink">Replying to {replyTo.user_id === me ? 'yourself' : replyTo.author}</span>{' '}
               {replyTo.body || replyTo.resource?.title || replyTo.attachments[0]?.filename || 'Message'}
             </p>
-            <IconButton size="sm" icon={X} label="Cancel reply" className="hover:bg-line" onClick={onCancelReply} />
+            <IconButton size="sm" icon={X} label="Cancel reply" className="hover:bg-hollow/25" onClick={onCancelReply} />
           </div>
         )}
         {pending.length > 0 && <ul aria-label="Files to send" className="flex gap-2 overflow-x-auto px-3 pt-3">{pending.map(item => <PendingFile key={item.id} item={item} onRemove={() => files.remove(item.id)} />)}</ul>}
 
         {recorder.state === 'recording' ? (
-          <div className="flex h-[60px] items-center gap-2 rounded-full bg-tube p-1.5 text-white">
+          <div className="flex items-center gap-2 p-1">
             <span role="status" className="sr-only">Recording a voice note</span>
-            <IconButton icon={Trash2} label="Discard voice note" className="text-soft hover:bg-white/10 hover:text-white focus-visible:outline-white" onClick={recorder.cancel} />
+            <IconButton icon={Trash2} label="Discard voice note" className="hover:bg-hollow/25" onClick={recorder.cancel} />
             <span className="tabular-nums">{clock(recorder.seconds)}</span>
             <span className="flex h-10 min-w-0 flex-1 items-center justify-end gap-1 overflow-hidden px-1" aria-hidden="true">
-              {recorder.levels.map((level, i) => <span key={i} className="w-1 shrink-0 rounded-full bg-here" style={{ height: `${Math.max(4, level * 36)}px` }} />)}
+              {recorder.levels.map((level, i) => <span key={i} className="w-0.5 shrink-0 rounded-full bg-hereink" style={{ height: `${Math.max(4, level * 28)}px` }} />)}
             </span>
-            <span className="hidden px-2 text-[15px] text-soft sm:inline">Up to {MAX_VOICE_SECONDS / 60} minutes</span>
-            <Button variant="onTube" aria-label="Send voice note" onClick={sendVoice}>Send</Button>
+            <span className="hidden px-2 text-[15px] text-muted sm:inline">Up to {MAX_VOICE_SECONDS / 60} minutes</span>
+            <Button aria-label="Send voice note" onClick={sendVoice}>Send</Button>
           </div>
         ) : (
-          <div className="flex items-end p-1.5">
-            <AddMenu disabled={sending} items={[
+          <div className="flex items-end p-1">
+            <AddMenu items={[
               { label: 'Share from your subjects', icon: BookOpen, run: onShare },
               { label: 'Attach files', icon: Paperclip, run: () => pick(ACCEPT) },
               { label: 'Attach photo or video', icon: ImagePlus, run: () => pick('image/*,video/*') },
-              { label: 'Record a voice note', icon: Mic, run: recorder.start },
             ]} />
             <Textarea
               ref={input}
@@ -163,11 +157,11 @@ export const Composer: React.FC<ComposerProps> = ({ groupName, me, replyTo, onCa
               maxLength={2000}
               placeholder={pending.length ? 'Add a caption' : 'Message the group'}
               aria-label={`Message ${groupName}`}
-              className="min-h-12 flex-1 resize-none rounded-none bg-transparent px-2 py-[11px] focus:shadow-none"
+              className="min-h-[var(--control)] flex-1 resize-none rounded-none bg-transparent px-2 py-2 max-lg:py-2.5 focus:shadow-none"
             />
-            {empty && !sending
-              ? <IconButton icon={Mic} label="Record voice note" className="text-ink hover:bg-line" onClick={recorder.start} />
-              : <Button size="icon" aria-label="Send" title="Send" isLoading={sending} onClick={send} className="disabled:opacity-100">{!sending && <ArrowUp className="h-5 w-5" strokeWidth={2} />}</Button>}
+            {empty
+              ? <IconButton icon={Mic} label="Record voice note" className="hover:bg-hollow/25" onClick={recorder.start} />
+              : <Button size="icon" aria-label="Send" title="Send" onClick={send}><ArrowUp className="h-5 w-5" strokeWidth={2} /></Button>}
           </div>
         )}
       </div>

@@ -1,7 +1,7 @@
-import { KanbanTask, StickyNote, Subject } from "../types";
+import { KanbanTask, StickyNote, Subject, TaskTag } from "../types";
 import { apiFetch } from "./apiClient";
 import { isAccountSubjectId } from "./groupService";
-import { remembered } from "./remembered";
+import { remembered, rememberedBy } from "./remembered";
 import { loadItems } from "./studyStore";
 
 // Subjects saved to the student's account (and subjects shared with them through groups),
@@ -24,8 +24,11 @@ interface RemoteTask {
   subject_id: string;
   title: string;
   status: KanbanTask["status"];
+  tags?: TaskTag[];
   created_by: string;
 }
+
+const toTask = (t: RemoteTask) => ({ id: t.id, title: t.title, status: t.status, tags: t.tags ?? [], subjectId: t.subject_id });
 
 interface RemoteNote {
   id: string;
@@ -54,7 +57,7 @@ export const toSubject = (remote: AccountSubject): Subject & { owned: boolean; s
   sharedIn: remote.shared_in,
 });
 
-const accountSubjects = remembered(() => apiFetch<AccountSubject[]>("/workspace/subjects"));
+const accountSubjects = remembered(() => apiFetch<AccountSubject[]>("/workspace/subjects"), { key: 'subjects' });
 export const listAccountSubjects = accountSubjects.ask;
 /** The list as last read, to show at once while a fresh one comes. */
 export const lastAccountSubjects = accountSubjects.last;
@@ -72,27 +75,29 @@ const json = (method: string, body?: unknown): RequestInit => ({
 });
 
 /** Tasks from every account subject the student can open, each with its subject. */
-export const listAllTasks = async (): Promise<(KanbanTask & { subjectId: string })[]> =>
-  (await apiFetch<RemoteTask[]>("/workspace/tasks")).map(t => ({ id: t.id, title: t.title, status: t.status, subjectId: t.subject_id }));
+const allTasks = rememberedBy(async (): Promise<(KanbanTask & { subjectId: string })[]> =>
+  (await apiFetch<RemoteTask[]>("/workspace/tasks")).map(toTask), { key: 'tasks' });
+export const listAllTasks = () => allTasks.ask();
+export const lastAllTasks = () => allTasks.last();
 
 export const listTasks = async (subjectId: string): Promise<KanbanTask[]> =>
-  (await apiFetch<RemoteTask[]>(`/workspace/subjects/${subjectId}/tasks`)).map(t => ({ id: t.id, title: t.title, status: t.status }));
+  (await apiFetch<RemoteTask[]>(`/workspace/subjects/${subjectId}/tasks`)).map(toTask);
 
 /** Maps legacy local task statuses ('doing'/'done') to the backend enum so migrations never 422. */
-const normalizeTaskStatus = (status: string): KanbanTask["status"] => {
+export const normalizeTaskStatus = (status: string): KanbanTask["status"] => {
   if (status === "doing") return "learning";
   if (status === "done") return "mastered";
   if (status === "todo" || status === "learning" || status === "practiced" || status === "mastered") return status;
   return "todo";
 };
 
-export const createTask = async (subjectId: string, title: string, status: KanbanTask["status"] = "todo") => {
+export const createTask = async (subjectId: string, title: string, status: KanbanTask["status"] = "todo", tags: TaskTag[] = []) => {
   const normalized = normalizeTaskStatus(status);
-  const t = await apiFetch<RemoteTask>(`/workspace/subjects/${subjectId}/tasks`, json("POST", { title, status: normalized }));
-  return { id: t.id, title: t.title, status: t.status } as KanbanTask;
+  const t = await apiFetch<RemoteTask>(`/workspace/subjects/${subjectId}/tasks`, json("POST", { title, status: normalized, tags }));
+  return toTask(t);
 };
 
-export const updateTask = (taskId: string, changes: Partial<Pick<KanbanTask, "title" | "status">>) =>
+export const updateTask = (taskId: string, changes: Partial<Pick<KanbanTask, "title" | "status" | "tags">>) =>
   apiFetch<RemoteTask>(`/workspace/tasks/${taskId}`, json("PATCH", changes));
 
 export const deleteTask = (taskId: string) => apiFetch<void>(`/workspace/tasks/${taskId}`, json("DELETE"));
@@ -145,15 +150,17 @@ export const saveSubjectToAccount = (subject: Subject): Promise<string> => {
     const oldReminders = localStorage.getItem(`ip_reminders_${subject.id}`);
     if (oldReminders) localStorage.setItem(`ip_reminders_${created.id}`, oldReminders);
 
-    for (const task of loadItems("tasks", subject.id)) {
-      await createTask(created.id, task.title, normalizeTaskStatus(task.status));
-    }
-    for (const note of loadItems("notes", subject.id)) await createNote(created.id, note);
+    // The subject is on the account now, so one task or note that fails must not undo that: the
+    // caller would keep the old id and save the whole subject a second time.
+    const carry = (work: Promise<unknown>) => work.catch(error => console.error("Couldn't move a task or note to the account:", error));
+    for (const task of loadItems("tasks", subject.id)) await carry(createTask(created.id, task.title, task.status, task.tags));
+    for (const note of loadItems("notes", subject.id)) await carry(createNote(created.id, note));
     return created.id;
   })();
 
   inFlightSubjectSaves.set(subject.id, work);
-  work.finally(() => { inFlightSubjectSaves.delete(subject.id); });
+  const done = () => { inFlightSubjectSaves.delete(subject.id); };
+  work.then(done, done);
   return work;
 };
 

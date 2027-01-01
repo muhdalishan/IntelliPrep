@@ -6,17 +6,21 @@ data, so text in an uploaded file can't redirect the model.
 """
 
 import base64
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
 
 import openai
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.core import tracing
 from app.core.config import get_settings
-from app.core.usage import record_tokens
+from app.core.pricing import audio_cost_micros, text_cost_micros, total_tokens
+from app.core.usage import record_use
+
+log = logging.getLogger(__name__)
 
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMENSIONS = 1024  # matches the vector(1024) columns in the schema
@@ -65,9 +69,33 @@ def _client() -> openai.AsyncOpenAI:
     return openai.AsyncOpenAI(api_key=settings.openai_api_key, timeout=90, max_retries=2)
 
 
-def _count(response: Any) -> None:
-    """Adds the call's billed tokens to the current student's daily budget (core/usage.py)."""
-    record_tokens(getattr(getattr(response, "usage", None), "total_tokens", 0) or 0)
+def _count(model: str, response: Any) -> None:
+    """Adds the call's cost to the current student's daily budget (core/usage.py)."""
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        log.warning("The AI model %s didn't report what it used, so nothing was billed", model)
+        return
+    record_use(model, total_tokens(usage), text_cost_micros(model, usage))
+
+
+BYTES_PER_TOKEN = 4  # English; Urdu takes more tokens per letter, and more bytes too
+PICTURE_TOKENS = 1500
+
+
+def _count_cut_off(model: str, input: str | list[dict[str, Any]], written: int) -> None:
+    """An answer that hit its length limit can't be read, and the SDK then drops the usage report.
+    It is billed all the same, so the cost is worked out from what was sent and the limit."""
+    sent = 0
+    for turn in [{"content": input}] if isinstance(input, str) else input:
+        parts = turn["content"]
+        for part in [{"text": parts}] if isinstance(parts, str) else parts:
+            words = part.get("text")
+            sent += PICTURE_TOKENS if words is None else len(words.encode()) // BYTES_PER_TOKEN
+    usage = {"input_tokens": sent, "output_tokens": written}
+    record_use(model, total_tokens(usage), text_cost_micros(model, usage))
+
+
+CUT_OFF = "The AI's answer was too long to finish. Ask for something shorter."
 
 
 def _model_options(fast: bool = False) -> dict[str, Any]:
@@ -103,7 +131,7 @@ async def generate_text(
     except openai.APIError as exc:
         tracing.record("text", options["model"], started, error=str(exc), input=input)
         raise AIUnavailable("The AI service didn't respond. Try again.") from exc
-    _count(response)
+    _count(options["model"], response)
     tracing.record(
         "text",
         options["model"],
@@ -156,7 +184,11 @@ async def generate_structured[T: BaseModel](
     except openai.APIError as exc:
         tracing.record(name, options["model"], started, error=str(exc), input=input)
         raise AIUnavailable("The AI service didn't respond. Try again.") from exc
-    _count(response)
+    except ValidationError as exc:
+        tracing.record(name, options["model"], started, error="cut off", input=input)
+        _count_cut_off(options["model"], input, max_output_tokens)
+        raise AIUnavailable(CUT_OFF) from exc
+    _count(options["model"], response)
     tracing.record(
         name,
         options["model"],
@@ -195,13 +227,25 @@ async def stream_structured[T: BaseModel](
             async for event in stream:
                 if event.type == "response.output_text.delta":
                     yield event.delta
+                elif event.type in ("response.incomplete", "response.failed"):
+                    _count(options["model"], event.response)
+                    tracing.record(name, options["model"], started, error=event.type, input=input)
+                    raise AIUnavailable(
+                        CUT_OFF
+                        if event.type == "response.incomplete"
+                        else "The AI service didn't respond. Try again."
+                    )
             response = await stream.get_final_response()
     except openai.APIError as exc:  # RateLimitError is an APIError too
         tracing.record(name, options["model"], started, error=str(exc), input=input)
         if isinstance(exc, openai.RateLimitError):
             raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
         raise AIUnavailable("The AI service didn't respond. Try again.") from exc
-    _count(response)
+    except ValidationError as exc:
+        tracing.record(name, options["model"], started, error="cut off", input=input)
+        _count_cut_off(options["model"], input, max_output_tokens)
+        raise AIUnavailable(CUT_OFF) from exc
+    _count(options["model"], response)
     tracing.record(
         name,
         options["model"],
@@ -226,7 +270,7 @@ async def embed(texts: list[str]) -> list[list[float]]:
                 input=texts[start : start + EMBEDDING_BATCH],
                 dimensions=EMBEDDING_DIMENSIONS,
             )
-            _count(response)
+            _count(EMBEDDING_MODEL, response)
             tracing.record(
                 "embedding", EMBEDDING_MODEL, started, usage=getattr(response, "usage", None)
             )
@@ -251,8 +295,27 @@ def as_vector(values: list[float]) -> str:
 # question instead of writing it down.
 TRANSCRIBE_HINT = (
     "Glossary: AVL tree, Dijkstra, BFS, DFS, hashing, heap, normalization, integration, "
-    "derivative, Nova, IntelliPrep. Urdu and English may be mixed."
+    "derivative, Ollie, IntelliPrep. Urdu and English may be mixed."
 )
+
+
+# For a recording of unknown length: low-quality sound, so the guess is longer than the real one.
+LEAST_BYTES_PER_SECOND = 2000
+
+
+def _count_audio(model: str, response: Any, audio: bytes) -> None:
+    """Like _count. Some models report tokens, others only how long the recording is."""
+    usage = getattr(response, "usage", None)
+    if tokens := total_tokens(usage):
+        record_use(model, tokens, text_cost_micros(model, usage))
+        return
+    seconds = float(getattr(response, "duration", 0) or getattr(usage, "seconds", 0) or 0)
+    if not seconds:
+        seconds = len(audio) / LEAST_BYTES_PER_SECOND
+        log.warning(
+            "The AI model %s didn't report the recording's length, so it was guessed", model
+        )
+    record_use(model, 0, audio_cost_micros(model, seconds), seconds)
 
 
 async def transcribe(audio: bytes, filename: str, mime_type: str) -> str:
@@ -268,8 +331,11 @@ async def transcribe(audio: bytes, filename: str, mime_type: str) -> str:
         raise AIUnavailable("The AI is busy right now. Try again in a minute.") from exc
     except openai.APIError as exc:
         raise AIUnavailable("Couldn't hear that clearly. Try again.") from exc
-    _count(response)
+    _count_audio(settings.openai_transcribe_model, response, audio)
     return (getattr(response, "text", "") or "").strip()
+
+
+LECTURE_MODEL = "whisper-1"
 
 
 async def transcribe_lecture(audio: bytes, mime_type: str) -> str:
@@ -285,7 +351,10 @@ async def transcribe_lecture(audio: bytes, mime_type: str) -> str:
             _client()
             .with_options(timeout=600, max_retries=1)
             .audio.transcriptions.create(
-                model="whisper-1", file=(name, audio, mime_type), prompt=TRANSCRIBE_HINT
+                model=LECTURE_MODEL,
+                file=(name, audio, mime_type),
+                prompt=TRANSCRIBE_HINT,
+                response_format="verbose_json",  # the only one that gives the length, to bill by
             )
         )
     except openai.RateLimitError as exc:
@@ -298,7 +367,7 @@ async def transcribe_lecture(audio: bytes, mime_type: str) -> str:
         raise AIUnavailable(
             "This recording couldn't be transcribed. Check it plays, or convert it to MP3."
         ) from exc
-    _count(response)
+    _count_audio(LECTURE_MODEL, response, audio)
     return (getattr(response, "text", "") or "").strip()
 
 
@@ -309,4 +378,3 @@ LECTURE_EXTENSIONS = {
     "audio/webm": "webm",
     "audio/ogg": "ogg",
 }
-

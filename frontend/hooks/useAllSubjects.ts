@@ -7,7 +7,7 @@ import { Subject } from '../types';
 
 export const SUBJECTS_CHANGED = 'subjects-changed';
 
-export type SubjectSummary = Pick<Subject, 'id' | 'name' | 'color'> & { owned?: boolean };
+export type SubjectSummary = Pick<Subject, 'id' | 'name' | 'color'> & { owned?: boolean; /** Names of the study groups that can see it. */ sharedIn?: string[] };
 
 const readLocal = (): SubjectSummary[] => {
   try { return JSON.parse(localStorage.getItem('prep_subjects') || '[]'); } catch { return []; }
@@ -15,7 +15,7 @@ const readLocal = (): SubjectSummary[] => {
 
 /** `ready` is false until the account's subjects have been asked for once. */
 const summary = (list: AccountSubject[]): SubjectSummary[] =>
-  list.map(s => ({ id: s.id, name: s.name, owned: s.owned, color: s.color || (s.owned ? 'bg-primary-500' : 'bg-indigo-500') }));
+  list.map(s => ({ id: s.id, name: s.name, owned: s.owned, sharedIn: s.shared_in, color: s.color || (s.owned ? 'bg-primary-500' : 'bg-indigo-500') }));
 
 export const useAllSubjects = (): { subjects: SubjectSummary[]; ready: boolean } => {
   const [local, setLocal] = useState<SubjectSummary[]>(readLocal);

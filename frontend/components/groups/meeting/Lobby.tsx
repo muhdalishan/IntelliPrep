@@ -37,8 +37,8 @@ export const Lobby: React.FC<LobbyProps> = ({ groupName, available, connected, j
     onClose={onClose}
     footer={available === false ? <Button onClick={onClose}>Back to chat</Button> : (
       <>
-        <p className="mr-auto self-center text-muted">Up to 12 people. Headphones stop echo</p>
-        <Button size="lg" onClick={onJoin} disabled={joining || !connected || available === null}>
+        <p className="mr-auto self-center text-[15px] text-muted">Up to 12 people. Headphones stop echo</p>
+        <Button onClick={onJoin} disabled={joining || !connected || available === null}>
           {joining ? 'Joining' : !connected ? 'Connecting' : names.length ? 'Join now' : 'Start meeting'}
         </Button>
       </>
@@ -47,13 +47,13 @@ export const Lobby: React.FC<LobbyProps> = ({ groupName, available, connected, j
     {available === false ? (
       <p className="pb-2">Video meetings aren't set up on this site yet. Ask whoever runs it to turn them on</p>
     ) : (
-      <div className="dark relative aspect-[4/3] overflow-hidden rounded-[28px] bg-ground text-ink sm:aspect-video">
+      <div className="dark relative aspect-[4/3] overflow-hidden rounded-panel bg-ground text-ink sm:aspect-video">
         {cam && preview ? <VideoView track={preview} mirrored /> : (
           <div className="grid h-full place-items-center px-8 pb-16 text-center text-muted">
             {devicesWaiting ? 'Allow the camera and microphone in your browser (the icon in the address bar), then open the meeting again' : cam ? <Spinner className="h-7 w-7" /> : 'Your camera is off'}
           </div>
         )}
-        <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 gap-1.5 rounded-full bg-tube p-1.5"><DeviceCircles mic={mic} cam={cam} onMic={onMic} onCam={onCam} /></div>
+        <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 gap-1 rounded-full bg-tube p-1"><DeviceCircles mic={mic} cam={cam} onMic={onMic} onCam={onCam} /></div>
       </div>
     )}
   </Modal>

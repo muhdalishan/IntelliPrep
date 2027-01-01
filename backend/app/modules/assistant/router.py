@@ -1,4 +1,4 @@
-"""The study assistant ("Hey Nova"): one assistant for typed and spoken messages.
+"""The study assistant ("Hey Ollie"): one assistant for typed and spoken messages.
 
 It answers study questions like a tutor (in full when typed, in a few sentences when spoken) and
 lists actions (save a note, set a reminder, add a task, open a section). The app carries the
@@ -9,18 +9,20 @@ subject's documents (or all their subjects when none is open), and the best pass
 model with their file and page, which come back as sources the app shows under the reply.
 """
 
+import asyncio
 import json
+import logging
 import re
 from collections.abc import AsyncIterator
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.core import llm
+from app.core import background, llm
 from app.core.security import CurrentUser, get_current_user
 from app.core.usage import AIQuota, UsageStore, ai_quota_streamed, metered
 from app.db.session import Sessions
@@ -30,6 +32,8 @@ from app.modules.rag.search import Passage
 
 NOTE_PASSAGES = 6
 
+log = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
 Section = Literal[
@@ -38,7 +42,6 @@ Section = Literal[
     "upload",
     "studio",
     "summary",
-    "diagrams",
     "mindmap",
     "flashcards",
     "quiz",
@@ -90,7 +93,7 @@ class Turn(BaseModel):
 
 class CommandRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2_000)
-    assistant_name: str = Field(default="Nova", min_length=1, max_length=30)
+    assistant_name: str = Field(default="Ollie", min_length=1, max_length=30)
     now: str = Field(description="The student's local date and time, e.g. 2026-11-02T21:15 Mon")
     subjects: list[SubjectRef] = Field(default_factory=list, max_length=50)
     current_subject_id: str | None = Field(default=None, max_length=64)
@@ -144,7 +147,7 @@ them as suggestions instead, and still help with what they said (e.g. explain X 
 - add_task: a study task (title) for a subject's plan.
 - set_exam_date: due as YYYY-MM-DD for the subject's exam.
 - open_section: take the student to a section. Valid sections include "dashboard" (home),
-  "overview", "upload" (sources/notes), "studio" (learning lab), "summary", "diagrams", "mindmap",
+  "overview", "upload" (sources/notes), "studio" (learning lab), "summary", "mindmap",
   "flashcards", "quiz", "exams" (or "exam"), "weak-topics", "guess-engine", "progress",
   "studyroom", "kanban", "moodboard", "reminders".
 Use subject_id only from the subject list; default to the current subject. Notes may have no
@@ -290,12 +293,16 @@ async def command_stream(
     Newline-delimited JSON: {"type": "delta", "text": "..."} lines while the reply is written,
     then {"type": "done", "result": <CommandResponse>}, or {"type": "error", "message": "..."}.
     """
-    prompt, passages = await _prompt(body, user, sessions)
+    out: asyncio.Queue[str | None] = asyncio.Queue()
 
-    async def lines() -> AsyncIterator[str]:
+    def put(**line: Any) -> None:
+        out.put_nowait(json.dumps(line) + "\n")
+
+    async def answer() -> None:
         reader = FieldReader("reply")
-        async with metered(store, user.id):
-            try:
+        try:
+            async with metered(store, user.id, "chat"):
+                prompt, passages = await _prompt(body, user, sessions)
                 async for item in llm.stream_structured(
                     _instructions(body.assistant_name),
                     prompt,
@@ -303,12 +310,24 @@ async def command_stream(
                 ):
                     if isinstance(item, _Decision):
                         result = _respond(body, item, passages).model_dump(mode="json")
-                        yield json.dumps({"type": "done", "result": result}) + "\n"
+                        put(type="done", result=result)
                     elif text := reader.feed(item):
-                        yield json.dumps({"type": "delta", "text": text}) + "\n"
-            except llm.AIUnavailable as exc:
-                yield json.dumps({"type": "error", "message": str(exc)}) + "\n"
+                        put(type="delta", text=text)
+        except llm.AIUnavailable as exc:
+            put(type="error", message=str(exc))
+        except Exception:
+            log.exception("Ollie's answer failed")
+            put(type="error", message="Something went wrong. Try again.")
+        finally:
+            out.put_nowait(None)
 
+    async def lines() -> AsyncIterator[str]:
+        while (line := await out.get()) is not None:
+            yield line
+
+    # On its own, so an answer whose reader leaves half way is still finished and paid for: what
+    # it cost only comes at its end.
+    background.spawn(answer())
     return StreamingResponse(lines(), media_type="application/x-ndjson")
 
 

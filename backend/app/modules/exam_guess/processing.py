@@ -102,8 +102,7 @@ async def _process_past_paper(
         async with service_session(factory) as db:
             await db.execute(
                 text(
-                    "update past_papers set status = 'failed', failure_reason = :r "
-                    "where id = :id"
+                    "update past_papers set status = 'failed', failure_reason = :r where id = :id"
                 ),
                 {"r": reason, "id": paper_id},
             )
@@ -117,17 +116,21 @@ async def refresh_predictions(
     """Re-ranks the subject's topics from all its processed papers. Returns how many topics."""
     async with service_session(factory) as db:
         rows = (
-            await db.execute(
-                text(
-                    "select q.id, q.paper_id, p.year, q.question_text, "
-                    "q.embedding::text as embedding "
-                    "from past_paper_questions q join past_papers p on p.id = q.paper_id "
-                    "where p.subject_id = :sid and p.user_id = :uid and p.status = 'completed' "
-                    "and q.embedding is not null"
-                ),
-                {"sid": subject_id, "uid": user_id},
+            (
+                await db.execute(
+                    text(
+                        "select q.id, q.paper_id, p.year, q.question_text, "
+                        "q.embedding::text as embedding "
+                        "from past_paper_questions q join past_papers p on p.id = q.paper_id "
+                        "where p.subject_id = :sid and p.user_id = :uid and p.status = 'completed' "
+                        "and q.embedding is not null"
+                    ),
+                    {"sid": subject_id, "uid": user_id},
+                )
             )
-        ).mappings().all()
+            .mappings()
+            .all()
+        )
         await db.execute(
             text("delete from exam_predictions where subject_id = :sid and user_id = :uid"),
             {"sid": subject_id, "uid": user_id},
@@ -188,9 +191,17 @@ async def process_past_paper(
     subject_id: UUID,
     paper_text: str,
 ) -> None:
-    """The job, with its AI tokens counted toward the student's daily AI budget."""
-    async with metered(DatabaseUsageStore(factory), user_id):
+    """The job, with its AI cost counted toward the student's daily AI budget."""
+    async with metered(DatabaseUsageStore(factory), user_id, "exams"):
         await _process_past_paper(factory, paper_id, user_id, subject_id, paper_text)
+
+
+async def refresh_after_delete(
+    factory: async_sessionmaker[AsyncSession], subject_id: UUID, user_id: str
+) -> None:
+    """Ranking again names the topics with AI, which counts toward the student's budget too."""
+    async with metered(DatabaseUsageStore(factory), user_id, "exams"):
+        await refresh_predictions(factory, subject_id, user_id)
 
 
 async def resume_stalled(factory: async_sessionmaker[AsyncSession]) -> int:

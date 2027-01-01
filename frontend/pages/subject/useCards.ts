@@ -5,7 +5,7 @@ import { generateFlashcards } from '../../services/aiService';
 import { logStudyDay } from '../../services/studyStore';
 import { saveDeck, savedAt } from '../../services/studyService';
 import { Flashcard } from '../../types';
-import { Material } from './useMaterial';
+import { Choice, Material } from './useMaterial';
 
 export interface LocalDeck { id: string; doc: string[]; cardCount: number; date: string; cards?: Flashcard[]; title?: string }
 
@@ -19,27 +19,38 @@ export const useCards = (subjectId: string, onAccount: boolean, material: Materi
 
   const open = (deck: Flashcard[]) => { setCards(deck); setIndex(0); };
 
-  const make = async () => {
-    if (!material.ready || busy) return;
-    const { text, focus, subjectId: account } = material.source;
-    const title = material.titleFor('deck');
+  /** Writes one deck from everything in `from`. Resolves to whether it worked. */
+  const make = async (from: Choice, name = ''): Promise<boolean> => {
+    if (busy) return false;
+    const { focus, subjectId: account } = material.sourceOf(from);
+    const title = name.trim() || material.titleFor('deck', from);
     setBusy(true);
+    let text: string;
+    try { text = await material.textFor(from.picked); }
+    catch (error) {
+      notify(`Couldn't read your notes. ${error instanceof Error ? error.message : ''}`, 'error');
+      setBusy(false);
+      return false;
+    }
     const made = await generateFlashcards(text, focus, account);
+    let worked = made.length > 0;
     if (made.length && onAccount) {
       try {
-        await saveDeck(subjectId, title, made.map(({ front, back }) => ({ front, back })), (await material.documentIds()) ?? []);
+        await saveDeck(subjectId, title, made.map(({ front, back }) => ({ front, back })), (await material.documentIds(from.picked)) ?? []);
         logStudyDay();
         setVersion(v => v + 1);
         notify(`Deck of ${made.length} cards saved, due today`, 'success');
       } catch (error) {
+        worked = false;
         notify(`Couldn't save the deck. ${error instanceof Error ? error.message : ''}`, 'error');
       }
     } else if (made.length) {
       open(made);
       logStudyDay();
-      setEarlier(all => [{ id: crypto.randomUUID(), doc: material.picked, cardCount: made.length, cards: made, title, date: savedAt(new Date().toISOString()) }, ...all]);
+      setEarlier(all => [{ id: crypto.randomUUID(), doc: from.picked, cardCount: made.length, cards: made, title, date: savedAt(new Date().toISOString()) }, ...all]);
     }
     setBusy(false);
+    return worked;
   };
 
   const toggleMastered = () => {

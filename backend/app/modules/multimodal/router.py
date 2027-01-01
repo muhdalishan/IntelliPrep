@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.core import llm
+from app.core.media import image_type
 from app.core.security import CurrentUser, get_current_user
 from app.core.usage import AIQuota
 from app.modules.uploads.router import read_upload
@@ -41,17 +42,6 @@ class Explanation(BaseModel):
     equations: list[Equation]
     key_terms: list[str]
     readable: bool
-
-
-def image_type(data: bytes) -> str | None:
-    """The image's MIME type from its first bytes, or None if it isn't a supported image."""
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
 
 
 @router.post("/explain", dependencies=[AIQuota])

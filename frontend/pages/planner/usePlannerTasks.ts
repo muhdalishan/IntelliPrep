@@ -3,13 +3,15 @@ import { notify } from '../../components/Feedback';
 import { SUBJECTS_CHANGED, useAllSubjects } from '../../hooks/useAllSubjects';
 import { useSubjectProgress } from '../../hooks/useSubjectProgress';
 import { addTask as addLocalTask, loadItems, saveItems, STORE_EVENT } from '../../services/studyStore';
-import { createTask, deleteTask, isAccountSubjectId, listAllTasks, updateTask } from '../../services/workspaceService';
+import { createTask, deleteTask, isAccountSubjectId, lastAllTasks, listAllTasks, normalizeTaskStatus, updateTask } from '../../services/workspaceService';
 import { KanbanTask } from '../../types';
 
 export type PlannerTask = KanbanTask & { subjectId: string; taskId: string };
+export type NewTask = Required<Pick<PlannerTask, 'subjectId' | 'title' | 'status' | 'tags'>>;
 
 // Ids are only unique within a subject kept in this browser, so the board's ids carry the subject.
 const keyOf = (subjectId: string, taskId: string) => `${subjectId}::${taskId}`;
+const fromAccount = (tasks: Awaited<ReturnType<typeof listAllTasks>>): PlannerTask[] => tasks.map(t => ({ ...t, id: keyOf(t.subjectId, t.id), taskId: t.id }));
 const reasonOf = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 const PATIENCE = 10_000;
 
@@ -17,9 +19,9 @@ const PATIENCE = 10_000;
 export const usePlannerTasks = () => {
   const { subjects } = useAllSubjects();
   const { ready: subjectsAnswered } = useSubjectProgress();
-  const [all, setAll] = useState<PlannerTask[]>([]);
+  const [all, setAll] = useState<PlannerTask[]>(() => fromAccount(lastAllTasks() ?? []));
   const tasks = useMemo(() => { const known = new Set(subjects.map(s => s.id)); return all.filter(t => known.has(t.subjectId)); }, [all, subjects]);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(() => lastAllTasks() !== undefined);
   const [failed, setFailed] = useState(false);
   const [waitedLong, setWaitedLong] = useState(false);
   const latest = useRef(0);
@@ -27,10 +29,10 @@ export const usePlannerTasks = () => {
   const load = useCallback(async () => {
     const turn = ++latest.current;
     const local = subjects.filter(s => !isAccountSubjectId(s.id)).flatMap(s =>
-      loadItems('tasks', s.id).map(t => ({ ...t, subjectId: s.id, taskId: t.id, id: keyOf(s.id, t.id) })));
+      loadItems('tasks', s.id).map(t => ({ ...t, status: normalizeTaskStatus(t.status), subjectId: s.id, taskId: t.id, id: keyOf(s.id, t.id) })));
     let remote: PlannerTask[] | null = null;
     try {
-      remote = (await listAllTasks()).map(t => ({ ...t, id: keyOf(t.subjectId, t.id), taskId: t.id }));
+      remote = fromAccount(await listAllTasks());
     } catch { /* offline: tasks kept in this browser still show */ }
     if (turn !== latest.current) return;
     setFailed(!remote);
@@ -49,54 +51,39 @@ export const usePlannerTasks = () => {
     return () => window.clearTimeout(timer);
   }, []);
 
-  /** The board hands back the whole list it was given; the difference is what to save. */
-  const update = async (shown: PlannerTask[], next: KanbanTask[]) => {
-    latest.current++;
-    const before = new Map(shown.map(t => [t.id, t]));
-    const nextIds = new Set(next.map(t => t.id));
-    const updated = next.map(t => ({ ...before.get(t.id)!, title: t.title, status: t.status }));
-    const outside = all.filter(t => !before.has(t.id));
-    setAll([...outside, ...updated]);
-
-    const localChanged = new Set<string>();
-    try {
-      for (const task of updated) {
-        const old = before.get(task.id);
-        if (!old || (old.status === task.status && old.title === task.title)) continue;
-        if (isAccountSubjectId(task.subjectId)) await updateTask(task.taskId, { status: task.status, title: task.title });
-        else localChanged.add(task.subjectId);
-      }
-      for (const old of before.values()) {
-        if (nextIds.has(old.id)) continue;
-        if (isAccountSubjectId(old.subjectId)) await deleteTask(old.taskId);
-        else localChanged.add(old.subjectId);
-      }
-    } catch (error) {
-      notify(reasonOf(error, "Couldn't save that change"), 'error');
-      load();
-    }
-    for (const subjectId of localChanged) {
-      const kept = [...outside, ...updated].filter(t => t.subjectId === subjectId).map(({ taskId, title, status }) => ({ id: taskId, title, status }));
-      saveItems('tasks', subjectId, kept, true);
-    }
+  /** Shows the change at once and saves it behind; if that fails, the task goes back. Resolves to whether it was saved. */
+  const save = async (shown: (now: PlannerTask[]) => PlannerTask[], work: () => Promise<unknown> | void, problem: string) => {
+    latest.current++; // an answer asked for before this would undo it on screen
+    setAll(shown);
+    let saved = true;
+    try { await work(); } catch (error) { saved = false; notify(reasonOf(error, problem), 'error'); }
+    await load();
+    return saved;
   };
+  const inBrowser = (subjectId: string, next: (tasks: KanbanTask[]) => KanbanTask[]) => saveItems('tasks', subjectId, next(loadItems('tasks', subjectId)), true);
+
+  const change = (task: PlannerTask, changes: Partial<Pick<KanbanTask, 'title' | 'status' | 'tags'>>) => {
+    // Only what is different is sent, so moving a task never touches its tags.
+    const different = Object.fromEntries(Object.entries(changes).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(task[key as keyof typeof changes] ?? (key === 'tags' ? [] : undefined))));
+    if (!Object.keys(different).length) return Promise.resolve(true);
+    return save(now => now.map(t => (t.id === task.id ? { ...t, ...different } : t)), () => (isAccountSubjectId(task.subjectId)
+      ? updateTask(task.taskId, different)
+      : inBrowser(task.subjectId, tasks => tasks.map(t => (t.id === task.taskId ? { ...t, ...different } : t)))), "Couldn't save that change");
+  };
+
+  const remove = (task: PlannerTask) => save(now => now.filter(t => t.id !== task.id), () => (isAccountSubjectId(task.subjectId)
+    ? deleteTask(task.taskId)
+    : inBrowser(task.subjectId, tasks => tasks.filter(t => t.id !== task.taskId))), "Couldn't delete the task");
 
   /** Resolves to whether the task was added. */
-  const add = async (subjectId: string, title: string) => {
-    try {
-      if (isAccountSubjectId(subjectId)) await createTask(subjectId, title);
-      else addLocalTask(subjectId, title);
-      await load();
-      return true;
-    } catch (error) {
-      notify(reasonOf(error, "Couldn't add the task"), 'error');
-      return false;
-    }
-  };
+  const add = ({ subjectId, title, status, tags }: NewTask) => save(now => now, async () => {
+    if (isAccountSubjectId(subjectId)) await createTask(subjectId, title, status, tags);
+    else addLocalTask(subjectId, title, { status, tags });
+  }, "Couldn't add the task");
 
   const retry = () => { window.dispatchEvent(new Event(SUBJECTS_CHANGED)); load(); };
 
   // "No subjects" is only true once the server has said so.
   const waiting = !loaded || (!subjects.length && !failed && !subjectsAnswered && !waitedLong);
-  return { subjects, tasks, waiting, failed: failed || (!subjects.length && !subjectsAnswered), add, update, retry };
+  return { subjects, tasks, waiting, failed: failed || (!subjects.length && !subjectsAnswered), add, change, remove, retry };
 };

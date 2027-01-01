@@ -64,7 +64,8 @@ export const useSubjects = () => {
     } finally {
       migratingRef.current = false;
     }
-    if (cancelled() || !moved.size) return;
+    // Even when this visit's first load was cancelled: the list must not keep the old ids.
+    if (!moved.size) return;
     setLocal(current => current.map(s => (moved.has(s.id) ? { ...s, id: moved.get(s.id)! } : s)));
     notify(`${moved.size === 1 ? 'A subject' : `${moved.size} subjects`} saved only on this device ${moved.size === 1 ? 'is' : 'are'} now on your account`, 'success');
   };

@@ -13,7 +13,7 @@ const examDate = () => {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-');
 };
 
-/** The same tube a student sees for each subject. Picking a circle names its topic. */
+/** The same line a student sees for each subject. Picking a dot names its topic. */
 export const ExampleTube: React.FC = () => {
   const [exam] = useState(examDate);
   const [picked, setPicked] = useState(TOPICS[NOW]);
@@ -22,9 +22,9 @@ export const ExampleTube: React.FC = () => {
     <>
       <div className="lg:hidden"><Tube {...tube} /></div>
       <div className="hidden lg:block"><Tube {...tube} big /></div>
-      <div className="mt-6 flex flex-wrap justify-between gap-x-10 gap-y-1 text-[19px] lg:mt-7">
+      <div className="mt-4 flex flex-wrap justify-between gap-x-10 gap-y-1">
         <p aria-live="polite"><strong>{picked.name}</strong> <span className="text-muted">{SAY[picked.state]}</span></p>
-        <p className="text-muted">Example: Data Structures, exam in {DAYS} days</p>
+        <p className="text-muted">Example: Data Structures</p>
       </div>
     </>
   );

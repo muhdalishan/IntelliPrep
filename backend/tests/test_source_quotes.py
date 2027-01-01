@@ -1,4 +1,4 @@
-"""The sentence shown under each of Nova's sources."""
+"""The sentence shown under each of Ollie's sources."""
 
 from uuid import uuid4
 

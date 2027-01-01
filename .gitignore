@@ -47,3 +47,6 @@ playwright-report/
 # Print files for the stand, not part of the app
 standee/
 standee.zip
+
+# Supabase CLI: which project this computer is linked to
+backend/supabase/.temp/

@@ -81,7 +81,7 @@ $$);
 
 - [ ] 0. Update the database (always do this first)
 - [ ] 1. Video meetings: **Daily**
-- [ ] 2. Nova's voice and voice-note transcripts: **OpenAI** (no new key)
+- [ ] 2. Ollie's voice and voice-note transcripts: **OpenAI** (no new key)
 - [ ] 3. Emails: **Resend**
 - [ ] 4. Error tracking: **Sentry**
 - [ ] 5. Topic videos: **YouTube Data API**
@@ -94,7 +94,7 @@ $$);
 
 ## 0. Update the database
 
-New features add tables and columns. Run every migration you haven't run yet (there are 25):
+New features add tables and columns. Run every migration you haven't run yet (there are 29):
 
 ```powershell
 cd backend
@@ -103,6 +103,13 @@ supabase db push
 
 No Supabase CLI? Open Supabase → **SQL Editor**, then paste and run each file in
 `backend/supabase/migrations/` that you haven't run yet, oldest first.
+
+The two newest can be run any time: `20270102010000_task_tags.sql` (until then planner tags can't be saved) and `20270102020000_block_students.sql` (until then admins can't block anyone).
+
+The three before it, `20270102000000_mind_maps.sql` (mind maps from picked notes), `20270101000000_ai_cost.sql` (the AI budget in US dollars) and
+`20270101010000_live_subject.sql` (live calls with Ollie), must be in before you deploy this version
+of the API. Without them, AI features and the admin panel stop working. They only add things, so
+the version already running isn't affected.
 
 ---
 
@@ -123,11 +130,11 @@ You don't need to create rooms; the app makes one private room per group by itse
 
 ---
 
-## 2. Nova's voice and voice-note transcripts: OpenAI
+## 2. Ollie's voice and voice-note transcripts: OpenAI
 
 **What you get:**
-- **Nova understands you better:** talking to Nova after the wake word, or after tapping the mic, is transcribed by OpenAI. This works in every browser and handles Urdu and English mixed.
-- **Nova sounds natural:** replies are spoken in a natural voice.
+- **Ollie understands you better:** what you say after tapping the mic is transcribed by OpenAI. This works in every browser and handles Urdu and English mixed.
+- **Ollie sounds natural:** replies are spoken in a natural voice.
 - **Voice notes are written out:** each voice note in a group chat gets its text underneath, a few seconds after it's sent.
 
 **Cost:** paid per use from your existing OpenAI balance (a fraction of a cent per short message).
@@ -137,10 +144,12 @@ It counts towards each student's daily AI budget like other AI features.
 `OPENAI_VOICE` (default `nova`; others: `alloy`, `coral`, `sage`, `shimmer`…),
 `OPENAI_TRANSCRIBE_MODEL`, `OPENAI_SPEECH_MODEL`.
 
-**Check it:** open Nova, tap the mic, say "Remind me to revise heaps tomorrow at 9", then pause.
+**Live calls with Ollie:** use the same key, last up to 10 minutes and count towards the daily
+budget. Optional backend keys: `OPENAI_REALTIME_MODEL` (default `gpt-realtime-2.1-mini`, the
+cheapest; add the price of any other to `backend/app/core/pricing.py`) and `OPENAI_REALTIME_VOICE`
+(default `marin`).
 
-The "Hey Nova" wake word itself still uses the browser's free listener (Chrome, Edge, Safari),
-so nothing you say is sent anywhere until you say the name.
+**Check it:** open Ollie, tap the mic, say "Remind me to revise heaps tomorrow at 9", then pause.
 
 ---
 
@@ -289,7 +298,7 @@ account. It makes no AI calls. Upload a lecture PDF or slide deck afterwards if 
 
 ## 9. AI call tracing: Langfuse
 
-**What you get:** a list of every AI call the app makes (quizzes, summaries, Nova, search), with
+**What you get:** a list of every AI call the app makes (quizzes, summaries, Ollie, search), with
 the model, how long it took, the tokens it used and any error. Useful for cost and speed numbers in
 the report. By default no notes, questions or answers are sent, only those numbers.
 **Cost:** free Hobby plan (50,000 events a month).

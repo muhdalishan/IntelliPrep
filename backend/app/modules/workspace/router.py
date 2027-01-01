@@ -19,6 +19,12 @@ from app.db.session import UserDb
 router = APIRouter(prefix="/workspace", tags=["workspace"])
 
 TaskStatus = Literal["todo", "learning", "practiced", "mastered"]
+TagColor = Literal["orange", "yellow", "green", "teal", "blue", "violet", "pink", "grey"]
+# Read through the whole row, so tasks still load on a database that has no tags column yet.
+TASK_COLUMNS = (
+    "id, subject_id, title, status, created_by, "
+    "coalesce(to_jsonb(subject_tasks) -> 'tags', '[]'::jsonb) as tags"
+)
 
 
 class ClassSlot(BaseModel):
@@ -62,32 +68,59 @@ class SubjectIn(BaseModel):
         return _require_non_blank(value, "Subject name")
 
 
+class TaskTag(BaseModel):
+    name: str = Field(min_length=1, max_length=24)
+    color: TagColor = "grey"
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        return _require_non_blank(value, "Tag name")
+
+
+def _each_tag_once(tags: list[TaskTag]) -> list[TaskTag]:
+    return list({tag.name.casefold(): tag for tag in tags}.values())
+
+
 class Task(BaseModel):
     id: UUID
     subject_id: UUID
     title: str
     status: TaskStatus
+    tags: list[TaskTag] = []
     created_by: UUID
 
 
 class TaskIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     status: TaskStatus = "todo"
+    tags: list[TaskTag] = Field(default_factory=list, max_length=5)
 
     @field_validator("title")
     @classmethod
     def _strip_title(cls, value: str) -> str:
         return _require_non_blank(value, "Task title")
 
+    @field_validator("tags")
+    @classmethod
+    def _unique_tags(cls, value: list[TaskTag]) -> list[TaskTag]:
+        return _each_tag_once(value)
+
 
 class TaskPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     status: TaskStatus | None = None
+    tags: list[TaskTag] | None = Field(default=None, max_length=5)
 
     @field_validator("title")
     @classmethod
     def _strip_title(cls, value: str | None) -> str | None:
         return None if value is None else _require_non_blank(value, "Task title")
+
+    @field_validator("tags")
+    @classmethod
+    def _unique_tags(cls, value: list[TaskTag] | None) -> list[TaskTag] | None:
+        return None if value is None else _each_tag_once(value)
 
 
 class Note(BaseModel):
@@ -173,7 +206,7 @@ class SubjectPatch(BaseModel):
 
 @router.patch("/subjects/{subject_id}")
 async def update_subject(subject_id: UUID, body: SubjectPatch, db: UserDb) -> dict[str, Any]:
-    """Changes a subject you own (for now its exam date, e.g. when Nova is told it)."""
+    """Changes a subject you own (for now its exam date, e.g. when Ollie is told it)."""
     if "exam_date" not in body.model_fields_set:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Nothing to change."
@@ -217,11 +250,26 @@ async def delete_subject(subject_id: UUID, db: UserDb) -> None:
 # Shared planner --------------------------------------------------------------
 
 
+async def _need_tags(db: UserDb) -> None:
+    """Says so plainly when the database hasn't been given its tags column yet."""
+    found = await db.scalar(
+        text(
+            "select 1 from pg_attribute where attrelid = 'public.subject_tasks'::regclass "
+            "and attname = 'tags' and not attisdropped"
+        )
+    )
+    if not found:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Tags aren't set up yet. Save the task without tags for now.",
+        )
+
+
 @router.get("/subjects/{subject_id}/tasks")
 async def list_tasks(subject_id: UUID, db: UserDb) -> list[Task]:
     rows = await db.execute(
         text(
-            "select id, subject_id, title, status, created_by from subject_tasks "
+            f"select {TASK_COLUMNS} from subject_tasks "  # noqa: S608
             "where subject_id = :sid order by position, created_at"
         ),
         {"sid": subject_id},
@@ -231,16 +279,21 @@ async def list_tasks(subject_id: UUID, db: UserDb) -> list[Task]:
 
 @router.post("/subjects/{subject_id}/tasks", status_code=status.HTTP_201_CREATED)
 async def add_task(subject_id: UUID, body: TaskIn, db: UserDb) -> Task:
+    values: dict[str, Any] = {"sid": subject_id, "title": body.title, "status": body.status}
+    column, value = "", ""
+    if body.tags:
+        await _need_tags(db)
+        column, value = ", tags", ", cast(:tags as jsonb)"
+        values["tags"] = json.dumps([tag.model_dump() for tag in body.tags])
     with db_errors():
         row = (
             (
                 await db.execute(
                     text(
-                        "insert into subject_tasks (subject_id, title, status) "
-                        "values (:sid, :title, :status) "
-                        "returning id, subject_id, title, status, created_by"
+                        f"insert into subject_tasks (subject_id, title, status{column}) "  # noqa: S608
+                        f"values (:sid, :title, :status{value}) returning {TASK_COLUMNS}"
                     ),
-                    {"sid": subject_id, "title": body.title.strip(), "status": body.status},
+                    values,
                 )
             )
             .mappings()
@@ -256,14 +309,20 @@ async def update_task(task_id: UUID, body: TaskPatch, db: UserDb) -> Task:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Nothing to change."
         )
-    assignments = ", ".join(f"{column} = :{column}" for column in changes)  # columns from the model
+    if "tags" in changes:
+        await _need_tags(db)
+        changes["tags"] = json.dumps(changes["tags"])
+    assignments = ", ".join(  # columns from the model
+        f"{column} = cast(:tags as jsonb)" if column == "tags" else f"{column} = :{column}"
+        for column in changes
+    )
     with db_errors():
         row = (
             (
                 await db.execute(
                     text(
                         f"update subject_tasks set {assignments} where id = :id "  # noqa: S608
-                        "returning id, subject_id, title, status, created_by"
+                        f"returning {TASK_COLUMNS}"
                     ),
                     {**changes, "id": task_id},
                 )
@@ -369,7 +428,7 @@ async def all_tasks(db: UserDb) -> list[Task]:
     """Every task on every subject the student can open, for the all-subjects planner."""
     rows = await db.execute(
         text(
-            "select id, subject_id, title, status, created_by from subject_tasks "
+            f"select {TASK_COLUMNS} from subject_tasks "  # noqa: S608
             "order by subject_id, position, created_at"
         )
     )
@@ -389,7 +448,7 @@ MAX_BOARDS = 50
 PREVIEW_ITEMS = 150
 CanvasKind = Literal["sticky", "text", "image", "stroke", "shape"]
 
-# Old board notes (and ones Nova adds) become sticky notes on the subject's first board.
+# Old board notes (and ones Ollie adds) become sticky notes on the subject's first board.
 NOTE_HEX = {
     "bg-yellow-200": "#fef08a",
     "bg-orange-200": "#fed7aa",
@@ -453,7 +512,7 @@ class CanvasSaved(BaseModel):
 class CanvasVersion(BaseModel):
     version: int
     waiting_notes: int
-    """Notes added the old way (e.g. by Nova) that the next full load turns into stickies."""
+    """Notes added the old way (e.g. by Ollie) that the next full load turns into stickies."""
 
 
 def _scope(subject_id: UUID | None) -> str:

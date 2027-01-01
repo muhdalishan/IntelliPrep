@@ -11,6 +11,7 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.core import maintenance
 from app.core.background import FinishBeforeReply
+from app.core.blocks import AccountBlocked
 from app.core.config import get_settings
 from app.core.files import StorageError
 from app.core.llm import AIUnavailable
@@ -27,6 +28,7 @@ from app.modules.exam_guess.router import router as exam_guess_router
 from app.modules.flashcards.router import router as flashcards_router
 from app.modules.groups.live import router as group_live_router
 from app.modules.groups.router import router as groups_router
+from app.modules.live.router import router as live_router
 from app.modules.mastery.router import router as mastery_router
 from app.modules.multimodal.router import router as multimodal_router
 from app.modules.notifications.router import router as notifications_router
@@ -58,6 +60,7 @@ MODULE_ROUTERS = [
     dashboard_router,
     tutor_router,
     assistant_router,
+    live_router,
     voice_router,
     videos_router,
     calendar_router,
@@ -151,6 +154,13 @@ def create_app() -> FastAPI:
     @app.exception_handler(AIUnavailable)
     async def ai_unavailable(_request: Request, exc: AIUnavailable) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    @app.exception_handler(AccountBlocked)
+    async def account_blocked(_request: Request, exc: AccountBlocked) -> JSONResponse:
+        return JSONResponse(
+            status_code=403,
+            content={"detail": str(exc), "code": "account_blocked", "reason": exc.reason},
+        )
 
     @app.exception_handler(StorageError)
     async def storage_unavailable(_request: Request, exc: StorageError) -> JSONResponse:

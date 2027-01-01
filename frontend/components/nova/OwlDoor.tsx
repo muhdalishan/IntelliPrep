@@ -4,7 +4,7 @@ import { OwlSays, useOwlLine } from '../../hooks/useOwlSays';
 import { Owl, OwlPose } from '../Owl';
 import { cn } from '../UIComponents';
 
-// Nova's way in. Once per page load a door slides in at the right edge, the owl walks out of it,
+// Ollie's way in. Once per page load a door slides in at the right edge, the owl walks out of it,
 // and the door shuts and goes. From then on the owl leans in from the edge, out of the page's way,
 // and steps out when it is pointed at or has something to say. It can be tickled, and picked up:
 // it swings from the hand and glides home when let go. The owner chose this behaviour; keep it.
@@ -16,13 +16,24 @@ let arrived = false;
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lineKey = (line: OwlSays) => `owl_quiet:${line.text}`;
 
-export const OwlDoor: React.FC<{ name: string; hint: string; pose?: OwlPose; focusOnShow?: boolean; onOpen: () => void }> = ({ name, hint, pose, focusOnShow, onOpen }) => {
+interface OwlDoorProps {
+  name: string;
+  hint: string;
+  pose?: OwlPose;
+  focusOnShow?: boolean;
+  /** Its menu or a live talk is open: it stays in view and has nothing else to say. */
+  busy: boolean;
+  menuOpen: boolean;
+  button: React.RefObject<HTMLButtonElement | null>;
+  onOpen: () => void;
+}
+
+export const OwlDoor: React.FC<OwlDoorProps> = ({ name, hint, pose, focusOnShow, busy, menuOpen, button, onOpen }) => {
   const [place, setPlace] = useState<Place>('behind');
   const [door, setDoor] = useState<Door>(arrived || calm() ? 'gone' : 'away');
   const [mood, setMood] = useState<OwlPose | null>(null);
   const [held, setHeld] = useState(false);
   const [closedLine, setClosedLine] = useState('');
-  const button = useRef<HTMLButtonElement>(null);
   const carried = useRef<HTMLSpanElement>(null);
   const body = useRef<HTMLSpanElement>(null);
   const timers = useRef<{ home?: number; mood?: number }>({});
@@ -40,9 +51,12 @@ export const OwlDoor: React.FC<{ name: string; hint: string; pose?: OwlPose; foc
     timers.current.mood = window.setTimeout(() => setMood(null), ms);
   }, []);
   /** Steps out, then goes back to the doorway after a while. */
+  const needed = useRef(busy);
+  needed.current = busy;
   const comeOut = useCallback((ms: number) => {
     window.clearTimeout(timers.current.home);
     setPlace('out');
+    if (needed.current) return;
     timers.current.home = window.setTimeout(() => setPlace('peek'), ms);
   }, []);
   const stay = () => { window.clearTimeout(timers.current.home); setPlace('out'); };
@@ -61,6 +75,12 @@ export const OwlDoor: React.FC<{ name: string; hint: string; pose?: OwlPose; foc
 
   const words = saying?.text;
   useEffect(() => { if (words && arrived) comeOut(10_000); }, [words, comeOut]);
+
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    if (wasBusy.current !== busy) comeOut(2500);
+    wasBusy.current = busy;
+  }, [busy, comeOut]);
 
   // It waddles whenever it changes place.
   const before = useRef(place);
@@ -154,8 +174,8 @@ export const OwlDoor: React.FC<{ name: string; hint: string; pose?: OwlPose; foc
   const hush = () => { if (line) { sessionStorage.setItem(lineKey(line), '1'); setClosedLine(line.text); } };
 
   return (
-    <div className="max-lg:[[data-answering]_&]:hidden pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom)+var(--dock,0px))] right-0 z-40 h-[84px] w-[150px] text-ink lg:bottom-6 lg:h-[128px] lg:w-[230px]">
-      {saying && place === 'out' && !held && (
+    <div data-nova-ui className="max-lg:[[data-answering]_&]:hidden pointer-events-none fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom)+var(--dock,0px))] right-0 z-40 h-[84px] w-[150px] text-ink lg:bottom-6 lg:h-[128px] lg:w-[230px]">
+      {saying && place === 'out' && !held && !busy && (
         <div
           className="animate-in pointer-events-auto absolute bottom-2 right-[130px] hidden w-[260px] rounded-[22px] bg-panel p-3.5 pl-4 text-[15px] leading-snug shadow-[0_8px_28px_rgba(0,0,0,.22)] ring-2 ring-here lg:block [@media(max-height:700px)]:w-[240px] [@media(max-height:700px)]:p-3"
           onPointerEnter={stay}
@@ -177,7 +197,7 @@ export const OwlDoor: React.FC<{ name: string; hint: string; pose?: OwlPose; foc
       <span className={cn('absolute bottom-0 right-0 transition-transform duration-700 ease-in-out', { behind: 'translate-x-[115%]', out: door === 'open' || door === 'shut' ? 'translate-x-[-34px] lg:translate-x-[-58px]' : 'translate-x-[-8px] lg:translate-x-[-20px]', peek: 'translate-x-[44%] rotate-[-9deg]' }[place])}>
         <span ref={carried} className="block origin-[50%_30%] will-change-transform">
           <button
-            ref={button} type="button" aria-label={`Ask ${name}`} title={held ? undefined : hint}
+            ref={button} type="button" aria-label={`Ask ${name}`} aria-haspopup="menu" aria-expanded={menuOpen} title={held ? undefined : hint}
             className={cn('pointer-events-auto block touch-none select-none rounded-[28px]', held ? 'cursor-grabbing' : 'cursor-grab')}
             onPointerDown={down} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}
             onPointerEnter={e => { if (e.pointerType === 'mouse') stay(); }} onPointerLeave={() => { if (!grab.current) comeOut(1500); }}

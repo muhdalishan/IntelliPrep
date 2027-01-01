@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Live } from '../../hooks/useLive';
 import type { Nova } from '../../hooks/useNova';
 import type { OwlPose } from '../Owl';
 
-/** The owl's pose for what Nova is doing, or undefined when it is doing nothing in particular. */
-export const useFace = ({ messages, thinking, listening }: Nova): OwlPose | undefined => {
+/** The owl's pose for what Ollie is doing, or undefined when it is doing nothing in particular. */
+export const useFace = ({ messages, thinking, listening }: Nova, live: Live): OwlPose | undefined => {
   const last = messages[messages.length - 1];
   // An answer kept from before a reload may have been cut off; it isn't still being written.
   const kept = useRef(last?.id);
@@ -21,6 +22,9 @@ export const useFace = ({ messages, thinking, listening }: Nova): OwlPose | unde
     return () => { window.clearTimeout(timer); setCheering(false); };
   }, [finished]);
 
+  if (live.phase === 'connecting') return 'thinking';
+  if (live.phase === 'failed') return 'oops';
+  if (live.phase === 'live') return live.moment.mode === 'speaking' ? 'talking' : live.moment.mode === 'thinking' ? 'thinking' : 'listening';
   if (thinking) return 'thinking';
   if (listening) return 'listening';
   if (writing) return 'talking';

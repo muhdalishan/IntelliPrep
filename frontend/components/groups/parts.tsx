@@ -18,5 +18,5 @@ export const dayLabel = (iso: string) => {
 
 /** A person or a group as a pale circle with initials. */
 export const Avatar: React.FC<{ name: string; className?: string }> = ({ name, className }) => (
-  <span aria-hidden="true" className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-full bg-done text-[15px] font-medium text-on', className)}>{initials(name)}</span>
+  <span aria-hidden="true" className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-full bg-wash text-[14px] font-medium text-ink', className)}>{initials(name)}</span>
 );

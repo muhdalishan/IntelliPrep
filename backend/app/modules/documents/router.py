@@ -3,7 +3,7 @@
 Two ways in:
 - /extract reads a PDF, deck or recording in memory and returns its text, for subjects
   that still live in the browser. Nothing is stored.
-- POST /documents saves a document (PDF, text, PowerPoint deck or lecture recording) to an
+- POST /documents saves a document (PDF, text, deck, picture or lecture recording) to an
   account subject and indexes it for search: the record
   is created as the student (so RLS checks they own the subject) and the original is kept (in
   Storage when it's set up), then the ingestion job reads scanned pages, chunks and embeds it in
@@ -15,16 +15,28 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Form,
+    HTTPException,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.core import files, llm, media, ocr
+from app.core.config import get_settings
 from app.core.schemas import MAX_NOTES_CHARS
 from app.core.security import CurrentUser, get_current_user
 from app.core.slides import SlidesError, extract_slides, is_pptx
 from app.core.usage import AIQuota
+from app.core.word import WordError, extract_docx, is_docx
 from app.db.errors import db_errors
 from app.db.session import Sessions, UserDb, user_session
 from app.modules.documents.chunking import chunk_pages
@@ -35,6 +47,7 @@ from app.modules.uploads.router import read_upload
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 TEXT_SUFFIXES = (".txt", ".md", ".csv")
 
 DocumentStatus = Literal["uploaded", "processing", "completed", "failed"]
@@ -54,7 +67,7 @@ class StoredDocument(BaseModel):
     id: UUID
     subject_id: UUID
     filename: str
-    format: Literal["pdf", "text", "pptx", "audio"]
+    format: Literal["pdf", "text", "pptx", "audio", "image"]
     status: DocumentStatus
     failure_reason: str | None
     page_count: int | None
@@ -62,7 +75,7 @@ class StoredDocument(BaseModel):
     chunk_count: int
     created_at: datetime
     transcript: str | None = None
-    """A recording's text, returned once on upload."""
+    """A recording's or picture's text, returned once on upload."""
     owned: bool
 
 
@@ -76,7 +89,7 @@ async def _read_upload(file: UploadFile, user: CurrentUser) -> bytes:
     return data
 
 
-Format = Literal["pdf", "text", "pptx", "audio"]
+Format = Literal["pdf", "text", "pptx", "audio", "image"]
 
 
 async def _pages_of(data: bytes, filename: str) -> tuple[Format, list[str], list[int]]:
@@ -97,6 +110,32 @@ async def _pages_of(data: bytes, filename: str) -> tuple[Format, list[str], list
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
             ) from exc
         return "pptx", slides, [n for n, slide in enumerate(slides, start=1) if not slide]
+    if is_docx(data):
+        try:
+            # Saved as "text", the kind it is read as; its content type says it's a Word file.
+            written = await run_in_threadpool(extract_docx, data)
+        except WordError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+        return "text", written, [n for n, page in enumerate(written, start=1) if not page]
+    if media.image_type(data):
+        try:
+            seen = await ocr.read_picture(data)
+        except ocr.PictureError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+        except llm.AIUnavailable as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            ) from exc
+        if not seen:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="No notes could be read in this picture. Try a sharper, well-lit photo.",
+            )
+        return "image", [seen], []
     if mime := media.audio_type(data, filename):
         try:
             said = await llm.transcribe_lecture(data, mime)
@@ -114,7 +153,8 @@ async def _pages_of(data: bytes, filename: str) -> tuple[Format, list[str], list
         return "text", [data.decode("utf-8", errors="replace")], []
     raise HTTPException(
         status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-        detail="Upload a PDF, a PowerPoint deck (.pptx), a lecture recording or a text file.",
+        detail="Upload a PDF, a Word document (.docx), a PowerPoint deck (.pptx), a "
+        "picture, a lecture recording or a text file.",
     )
 
 
@@ -125,10 +165,17 @@ async def extract_document(
     """A PDF, deck or recording read in memory, for subjects that still live in the browser."""
     data = await _read_upload(file, user)
     filename = file.filename or "document"
-    if not (data.startswith(b"%PDF-") or is_pptx(data) or media.audio_type(data, filename)):
+    if not (
+        data.startswith(b"%PDF-")
+        or is_pptx(data)
+        or is_docx(data)
+        or media.image_type(data)
+        or media.audio_type(data, filename)
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="This file isn't a PDF, a PowerPoint deck or a recording.",
+            detail="This file isn't a PDF, a Word document, a PowerPoint deck, a picture or a "
+            "recording.",
         )
     kind, pages, _ = await _pages_of(data, filename)
     pages = list(pages)
@@ -139,7 +186,7 @@ async def extract_document(
             for number, page_text in scanned.items():
                 pages[number - 1] = page_text
     chunks = await run_in_threadpool(chunk_pages, pages)
-    label = {"pptx": "Slide", "audio": "Recording"}.get(kind, "Page")
+    label = {"pptx": "Slide", "audio": "Recording", "image": "Picture"}.get(kind, "Page")
     text_ = "\n\n".join(
         f"--- {label} {number} ---\n{page}" for number, page in enumerate(pages, start=1) if page
     )
@@ -192,6 +239,8 @@ async def add_document(
             detail="No text could be read from this file, and it has no scanned pages to read.",
         )
 
+    # Kept, so the indexing job doesn't pay to read the same recording or picture again.
+    read_once = pages[0] if kind in ("audio", "image") else None
     document_id = uuid4()
     safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)
     path = f"documents/{user.id}/{subject_id}/{document_id}/{safe_name}"
@@ -199,7 +248,8 @@ async def add_document(
         "pdf": "application/pdf",
         "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "audio": media.audio_type(data, filename) or "audio/mpeg",
-    }.get(kind, "text/plain")
+        "image": media.image_type(data) or "image/jpeg",
+    }.get(kind, DOCX_TYPE if is_docx(data) else "text/plain")
     try:
         stored, storage_path = await files.stash(path, data, content_type)
     except files.StorageError as exc:
@@ -227,7 +277,7 @@ async def add_document(
                             "format": kind,
                             "pages": len(pages),
                             "empty": empty_pages,
-                            "transcript": pages[0] if kind == "audio" else None,
+                            "transcript": read_once,
                         },
                     )
                 )
@@ -249,7 +299,7 @@ async def add_document(
                 },
             )
     background.add_task(process_document, sessions, document_id, user.id)
-    return StoredDocument(**row, owned=True, transcript=pages[0] if kind == "audio" else None)
+    return StoredDocument(**row, owned=True, transcript=read_once)
 
 
 @router.get("")
@@ -278,6 +328,42 @@ async def document_text(document_id: UUID, db: UserDb) -> DocumentText:
     if not content:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     return DocumentText(text=content[:MAX_NOTES_CHARS])
+
+
+@router.get("/{document_id}/file")
+async def document_file(document_id: UUID, db: UserDb) -> Response:
+    """The original file, for previews. Row-level security keeps it to the student who added it."""
+    row = (
+        (
+            await db.execute(
+                text(
+                    "select d.filename, f.content_type, f.data, f.storage_path "
+                    "from document_files f join documents d on d.id = f.document_id "
+                    "where d.id = :id"
+                ),
+                {"id": document_id},
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
+    try:
+        content = await files.load(row["data"], row["storage_path"])
+    except files.StorageError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    safe_name = re.sub(r"[^A-Za-z0-9 ._-]+", "_", row["filename"])
+    headers = {
+        "Content-Disposition": f'attachment; filename="{safe_name}"',
+        "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if get_settings().vercel:
+        # Vercel limits ordinary replies to 4.5 MB but not streamed ones.
+        parts = (content[i : i + 256_000] for i in range(0, len(content), 256_000))
+        return StreamingResponse(parts, media_type=row["content_type"], headers=headers)
+    return Response(content=content, media_type=row["content_type"], headers=headers)
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

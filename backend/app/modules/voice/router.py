@@ -1,4 +1,4 @@
-"""The mic in Nova's message box: a recording comes in, and what was said goes back as text.
+"""The mic in Ollie's message box: a recording comes in, and what was said goes back as text.
 
 OpenAI writes it out, which handles accents and Urdu-English mixing far better than browsers. It
 counts towards the daily AI budget.

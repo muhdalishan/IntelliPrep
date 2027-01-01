@@ -5,7 +5,7 @@ before real students are asked. Each persona (a struggling first-year, a top stu
 a student on a phone with poor internet...) is shown:
 - a tour of every module, including its limits;
 - real output from the running app: the dashboard, a quiz, the progress page, the mind map,
-  exam predictions and a Nova answer with its sources.
+  exam predictions and an Ollie answer with its sources.
 It then fills in the same form a real student would: a 1-5 rating per module, what is good, what
 is bad, what to add, what to drop and anything else. The answers are grouped into themes and
 written to a report, clearly labelled as simulated.
@@ -13,7 +13,7 @@ written to a report, clearly labelled as simulated.
     uv run python -m app.scripts.persona_survey --out ../private-docs/SURVEY-RESULTS.md
 
 Needs the local API running (it reads as the test students through X-Dev-User) and an OpenAI
-key. It makes about a dozen AI calls (one per persona, one Nova question, one to group themes).
+key. It makes about a dozen AI calls (one per persona, one Ollie question, one to group themes).
 """
 
 import argparse
@@ -39,7 +39,7 @@ MODULES = [
     "Timed exam",
     "Weak topics and My progress",
     "Exam predictions from past papers",
-    "Nova assistant (chat, typed or by mic)",
+    "Ollie assistant (chat, typed or by mic)",
     "Planner, tasks and reminders",
     "Study groups, chat and meetings",
     "Boards (sticky notes and drawing)",
@@ -158,7 +158,7 @@ student's OWN course material. Modules:
   processing status; extracted text cannot be edited.
 - Mind map: the course drawn as a tree of chapters, topics and subtopics read from the notes.
   Each topic is coloured by how well this student knows it (red weak to green strong). Click a
-  topic to practise it, ask Nova, or get a summary. Has a colour legend, zoom and pan,
+  topic to practise it, ask Ollie, or get a summary. Has a colour legend, zoom and pan,
   expand/collapse all, and can be downloaded as PNG. The map is generated, not editable.
 - Summaries: AI summary of a document or a typed topic, saved per subject.
 - Flashcards: AI-made decks from notes, spaced repetition ("due today"), streaks, flag a card
@@ -170,7 +170,7 @@ student's OWN course material. Modules:
   answers per topic, strengths, weaknesses, and a study pathway (fix, try, strengthen, refresh).
 - Exam predictions: upload past papers; topics ranked by how often and how recently they were
   asked, with every past question on each topic.
-- Nova assistant: chat, typed or by mic (answers stream in). Answers from the student's notes
+- Ollie assistant: chat, typed or by mic (answers stream in). Answers from the student's notes
   with the page cited; says so if the notes don't cover it. Can add tasks, notes, reminders,
   set exam dates and open sections.
 - Planner, tasks and reminders: a kanban board per subject (to study / learning / practiced /
@@ -226,7 +226,7 @@ async def _snapshot(api: str) -> str:
             "A quiz (questions only)": quiz.get("questions", []),
             "My progress and mind map for Data Structures": dsa,
             "Exam predictions": await get(f"/exam-guess/predictions?subject_id={DSA}"),
-            "Nova answer to 'What are the main non-functional requirements of the system?'": {
+            "Ollie answer to 'What are the main non-functional requirements of the system?'": {
                 "reply": answer["reply"],
                 "sources": answer.get("sources", []),
             },
@@ -244,7 +244,7 @@ async def _ask(name: str, profile: str, snapshot: str) -> SurveyAnswer:
         "the sake of it: point out real problems you would hit. You have only read the tour "
         "and seen the screens below: do not describe experiences you could not have had "
         "(lag, crashes, wrong answers you never saw). Say 'I worry that...' for concerns, and "
-        "judge the real output shown (quiz questions, Nova's answer and its sources...).",
+        "judge the real output shown (quiz questions, Ollie's answer and its sources...).",
         f"# The app\n{TOUR}\n\n# What you saw when you tried it\n{snapshot}\n\n"
         f"# Modules to rate (use these exact names)\n"
         + "\n".join(f"- {m}" for m in MODULES)
@@ -307,7 +307,7 @@ def _report(answers: dict[str, SurveyAnswer], themes: Themes) -> str:
         "",
         f"> **These are AI personas, not real students.** {len(answers)} simulated students, "
         "each given a tour of the app and real output from it (dashboard, a quiz, the progress "
-        "page and mind map, exam predictions and a Nova answer), filled in the feedback form. "
+        "page and mind map, exam predictions and an Ollie answer), filled in the feedback form. "
         "Use this to find obvious gaps before asking real students; do not report it as user "
         "research.",
         "",

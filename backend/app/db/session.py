@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from app.core.blocks import BLOCKED, refuse_blocked
 from app.core.config import get_settings
 from app.core.security import CurrentUser, get_current_user
 
@@ -89,16 +90,19 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
 async def user_session(
     factory: async_sessionmaker[AsyncSession], user: CurrentUser
 ) -> AsyncIterator[AsyncSession]:
-    """One transaction run as `user`: the `authenticated` role with their JWT claims."""
+    """One transaction run as `user`: the `authenticated` role with their JWT claims.
+
+    Raises AccountBlocked for a student an admin has blocked."""
     async with factory() as session, session.begin():
-        # Both last until the end of the transaction, and go in one trip.
-        await session.execute(
+        # The settings last until the end of the transaction. All of it goes in one trip.
+        opened = await session.execute(
             text(
                 "SELECT set_config('role', 'authenticated', true), "
-                "set_config('request.jwt.claims', :claims, true)"
+                f"set_config('request.jwt.claims', :claims, true), {BLOCKED}"  # noqa: S608
             ),
-            {"claims": json.dumps(user.claims)},
+            {"claims": json.dumps(user.claims), "uid": user.id},
         )
+        refuse_blocked(opened.one()[2])
         yield session
 
 

@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Trash2, Upload } from 'lucide-react';
-import { Button, Card, cn, Field, IconButton, Input, SectionHead, Select, Spinner } from './UIComponents';
+import { Button, Card, cn, Field, Input, SectionHead, Select, Spinner } from './UIComponents';
+import { Disclosure } from './Disclosure';
+import { RowMenu } from './RowMenu';
 import { confirmAction, notify } from './Feedback';
 import { LikelyTopic, planTitle } from './study/LikelyTopic';
-import { StepTube } from './study/StepTube';
-import { deletePastPaper, ExamKind, fetchPredictions, listPastPapers, PastPaper, Predictions, uploadPastPaper } from '../services/studyService';
+import { deletePastPaper, ExamKind, fetchPredictions, lastPastPapers, lastPredictions, listPastPapers, PastPaper, Predictions, uploadPastPaper } from '../services/studyService';
 import { listTasks } from '../services/workspaceService';
 
 const POLL_MS = 4000;
@@ -24,8 +25,8 @@ const paperLine = (p: PastPaper) => {
  * they were asked.
  */
 export const PastPapers: React.FC<{ subjectId: string; enabled: boolean }> = ({ subjectId, enabled }) => {
-  const [papers, setPapers] = useState<PastPaper[]>([]);
-  const [predictions, setPredictions] = useState<Predictions | null>(null);
+  const [papers, setPapers] = useState<PastPaper[]>(() => (enabled && lastPastPapers(subjectId)) || []);
+  const [predictions, setPredictions] = useState<Predictions | null>(() => (enabled && lastPredictions(subjectId)) || null);
   const [year, setYear] = useState(() => new Date().getFullYear() - 1);
   const [exam, setExam] = useState<ExamKind>('final');
   const picker = useRef<HTMLInputElement>(null);
@@ -117,12 +118,30 @@ export const PastPapers: React.FC<{ subjectId: string; enabled: boolean }> = ({ 
 
   const waitingFor = predictions?.papers_needed ?? 0;
 
+  const form = (
+    <div className="pb-5">
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Year" className="w-28">
+          <Input type="number" min={1990} max={2100} value={year} onChange={e => setYear(Number(e.target.value))} />
+        </Field>
+        <Field label="Exam">
+          <Select className="block w-40" value={exam} onChange={e => setExam(e.target.value as ExamKind)}>
+            {(Object.keys(EXAM_LABEL) as ExamKind[]).map(k => <option key={k} value={k}>{EXAM_LABEL[k]}</option>)}
+          </Select>
+        </Field>
+        <Button icon={Upload} isLoading={uploading} disabled={year < 1990 || year > 2100} onClick={() => picker.current?.click()}>{uploading ? 'Uploading' : 'Upload paper'}</Button>
+        <input ref={picker} type="file" accept=".pdf,.txt,.md" className="hidden" aria-label="Past paper" onChange={upload} disabled={uploading || year < 1990 || year > 2100} />
+      </div>
+      <p className="mt-3 text-[15px] text-muted">PDF or text, up to 25 MB</p>
+    </div>
+  );
+
   return (
     // The ranked list is the point; once there is one, the papers behind it stand beside it.
     <div className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-5', topics.length > 0 && 'xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)]')}>
       {topics.length > 0 && (
         <Card>
-          <SectionHead title="Likely exam topics" note={`From your ${predictions?.papers} past papers, by how often and how recently they were asked`} />
+          <SectionHead title="Likely exam topics" note="By how often and how recently they were asked" />
           <ol>
             {topics.map(t => (
               <LikelyTopic key={t.rank} subjectId={subjectId} topic={t} planned={planned.has(planTitle(t.topic_name))}
@@ -133,39 +152,21 @@ export const PastPapers: React.FC<{ subjectId: string; enabled: boolean }> = ({ 
       )}
 
       <Card>
-        <SectionHead title={topics.length > 0 ? 'Your past papers' : 'Which topics keep coming up?'} note={topics.length > 0 ? 'Add another to sharpen the list' : 'Add three past papers and the topics asked most often are listed here'} />
+        <SectionHead title={topics.length > 0 ? 'Your past papers' : 'Which topics keep coming up?'} note={topics.length > 0 ? undefined : 'Add three past papers and the topics asked most often are listed here'} />
 
         {topics.length === 0 && predictions && (
-          <div className="mb-7">
-            <StepTube
-              className="w-fit gap-3"
-              label="Papers read"
-              steps={Array.from({ length: NEEDED }, (_, i) => ({ state: i < completed ? 'done' : 'ahead', label: `Paper ${i + 1}${i < completed ? ', read' : ''}`, content: i + 1 }))}
-            />
-            <p className="mt-3" role="status">
-              {processing ? 'Reading questions. The list appears when it finishes'
-                : waitingFor > 0 ? `${completed} of ${NEEDED} papers read, add ${waitingFor} more`
-                : 'No ranked topics yet'}
-            </p>
-          </div>
+          <p className="mb-5" role="status">
+            {processing ? 'Reading questions. The list appears when it finishes'
+              : waitingFor > 0 ? `${completed} of ${NEEDED} papers read`
+              : 'No ranked topics yet'}
+          </p>
         )}
 
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label="Year" className="w-28">
-            <Input type="number" min={1990} max={2100} value={year} onChange={e => setYear(Number(e.target.value))} />
-          </Field>
-          <Field label="Exam">
-            <Select className="block w-40" value={exam} onChange={e => setExam(e.target.value as ExamKind)}>
-              {(Object.keys(EXAM_LABEL) as ExamKind[]).map(k => <option key={k} value={k}>{EXAM_LABEL[k]}</option>)}
-            </Select>
-          </Field>
-          <Button icon={Upload} isLoading={uploading} disabled={year < 1990 || year > 2100} onClick={() => picker.current?.click()}>{uploading ? 'Uploading' : 'Upload paper'}</Button>
-          <input ref={picker} type="file" accept=".pdf,.txt,.md" className="hidden" aria-label="Past paper" onChange={upload} disabled={uploading || year < 1990 || year > 2100} />
-        </div>
-        <p className="mt-3 text-[15px] text-muted">PDF or text, up to 25 MB</p>
+        {/* Once the topics are ranked, another paper is only added now and then. */}
+        {topics.length > 0 ? <Disclosure label="Add a paper">{form}</Disclosure> : form}
 
         {papers.length > 0 && (
-          <ul className="mt-5">
+          <ul>
             {papers.map(p => (
               <li key={p.id} className="flex items-center gap-4 border-t border-line py-3.5">
                 <div className="min-w-0 flex-1">
@@ -173,7 +174,7 @@ export const PastPapers: React.FC<{ subjectId: string; enabled: boolean }> = ({ 
                   <p className={cn('truncate text-[15px]', p.status === 'failed' ? 'text-danger' : 'text-muted')}>{paperLine(p)}</p>
                 </div>
                 {p.status === 'processing' && <Spinner className="shrink-0 text-muted" />}
-                <IconButton label={`Delete ${p.year} paper`} icon={Trash2} size="sm" className="-mr-2" onClick={() => remove(p)} />
+                <RowMenu label={`More for the ${p.year} paper`} className="-mr-2" items={[{ label: 'Delete', icon: Trash2, danger: true, onSelect: () => { void remove(p); } }]} />
               </li>
             ))}
           </ul>

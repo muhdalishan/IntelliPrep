@@ -1,47 +1,42 @@
 import React from 'react';
-import { Check } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { TopicVideos } from '../../components/TopicVideos';
-import { Button, Card, EmptyState, IconButton, SectionHead } from '../../components/UIComponents';
+import { ExpandRow } from '../../components/study/ExpandRow';
+import { askNova } from '../../components/study/ResultHead';
+import { Button, Card, EmptyState, SectionHead } from '../../components/UIComponents';
 import { WeakItem } from '../../hooks/useWeakTopics';
 import { Weak } from './useQuiz';
 
 const FROM: Record<WeakItem['origin'], string> = { quiz: 'From a quiz', flashcard: 'From a flashcard', exam: 'From an exam', manual: 'Added by you' };
 
-const history = ({ origin, misses, date }: WeakItem) =>
-  misses ? `${FROM[origin]}, missed ${misses === 1 ? 'once' : `${misses} times`}, last ${date}` : `${FROM[origin]}, ${date === 'Just now' ? 'just now' : date}`;
+const missed = ({ origin, misses }: WeakItem) => (misses ? `Missed ${misses === 1 ? 'once' : `${misses} times`}` : FROM[origin]);
+const lastSeen = ({ origin, date }: WeakItem) => `${FROM[origin]}, ${date === 'Just now' ? 'just now' : date}`;
 
-const askNova = (topic: string) =>
-  window.dispatchEvent(new CustomEvent('open-tutor', { detail: { message: `Can you explain this weak area with a simple example: ${topic}` } }));
-
+/** What the student keeps getting wrong. Each opens to what to go over and other ways to study it. */
 export const WeakTopics: React.FC<{ subjectId: string; onAccount: boolean; weak: Weak; onPractise: (topic?: string) => void }> = ({ subjectId, onAccount, weak, onPractise }) => {
   const navigate = useNavigate();
-  const chapters = onAccount && <Button variant="secondary" onClick={() => navigate(`/progress?subject=${subjectId}`)}>See all chapters</Button>;
+  const chapters = onAccount && <Button variant="ghost" size="sm" className={weak.topics.length ? '-ml-3.5 mt-1' : undefined} onClick={() => navigate(`/progress?subject=${subjectId}`)}>See all chapters</Button>;
   if (!weak.topics.length) return (
     <Card><EmptyState pose="celebrating" title="No weak topics" note="What you get wrong in a quiz or exam shows up here" action={<><Button onClick={() => onPractise()}>Take a quiz</Button>{chapters}</>} /></Card>
   );
   return (
     <Card>
-      <SectionHead title={`${weak.topics.length} to go over`} note="Three right answers in a row clear a topic" action={chapters} />
+      <SectionHead title={`${weak.topics.length} weak topic${weak.topics.length === 1 ? '' : 's'}`} note="Three right answers in a row clear a topic" className="mb-2" />
       <ul>
         {weak.topics.map(topic => (
-          <li key={topic.id} className="border-t border-line py-5 first:border-0">
-            <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
-              <div className="min-w-0 flex-1 basis-72">
-                <h3 className="text-[20px] [overflow-wrap:anywhere]">{topic.name}</h3>
-                <p className="mt-0.5 text-[16px] text-muted">{history(topic)}</p>
-                <p className="mt-2 max-w-[40em] [overflow-wrap:anywhere]">{topic.reviewIdea}</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <Button size="sm" variant="secondary" onClick={() => onPractise(topic.name)}>Practise</Button>
-                <Button size="sm" variant="secondary" onClick={() => askNova(topic.name)}>Ask Nova</Button>
-                <IconButton size="sm" variant="secondary" icon={Check} label={`Mark ${topic.name} as learned`} onClick={() => weak.clear(topic.id)} />
-              </div>
+          <ExpandRow key={topic.id} title={topic.name} note={missed(topic)}
+            action={<Button size="sm" variant="ghost" className="-mr-3.5" onClick={() => onPractise(topic.name)} aria-label={`Practise ${topic.name}`}>Practise</Button>}>
+            {topic.reviewIdea && <p className="max-w-[40em] [overflow-wrap:anywhere]">{topic.reviewIdea}</p>}
+            <p className="text-[15px] text-muted">{lastSeen(topic)}</p>
+            <div className="-ml-3.5 mt-2 flex flex-wrap">
+              <Button size="sm" variant="ghost" onClick={() => askNova(`Can you explain this weak area with a simple example: ${topic.name}`)}>Ask Ollie</Button>
+              <Button size="sm" variant="ghost" onClick={() => weak.clear(topic.id)}>Mark as learned</Button>
             </div>
-            <TopicVideos topic={topic.name} className="mt-3" />
-          </li>
+            <TopicVideos topic={topic.name} />
+          </ExpandRow>
         ))}
       </ul>
+      {chapters}
     </Card>
   );
 };

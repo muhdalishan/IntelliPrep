@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 // One student's whole journey, through the real website, API, database and AI:
-// sign in → add a subject → upload notes → ask Nova about them (with the source) → take a quiz made from
+// sign in → add a subject → upload notes → ask Ollie about them (with the source) → take a quiz made from
 // them → see the result on My progress → open the subject's mind map. Runs as the local test
 // student "sara", and deletes the subject it made at the end.
 
@@ -71,10 +71,10 @@ test('a student goes from sign-in to a quiz, their progress and a mind map', asy
     }, { timeout: 120_000, intervals: [2_000] })
     .toBe('completed');
 
-  // Ask Nova about the notes: the answer comes from them and names the file it used.
+  // Ask Ollie about the notes: the answer comes from them and names the file it used.
   await page.goto(`/subject/${subjectId}?tab=overview`);
-  await page.getByRole('button', { name: 'Ask Nova', exact: true }).click();
-  await page.getByLabel('Message Nova').fill('Where do the light-dependent reactions happen?');
+  await page.getByRole('button', { name: 'Ask Ollie', exact: true }).click();
+  await page.getByLabel('Message Ollie').fill('Where do the light-dependent reactions happen?');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText(/thylakoid/i).first()).toBeVisible({ timeout: 90_000 });
   await expect(page.getByText(/photosynthesis\.md, p\. 1/).first()).toBeVisible();

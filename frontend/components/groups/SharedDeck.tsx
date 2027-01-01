@@ -28,14 +28,14 @@ export const SharedDeck: React.FC<{ cards: { front: string; back: string }[] }> 
       {/* The key stops the next card showing its answer while this one turns back. */}
       <button key={index} ref={face} type="button" onClick={() => setFlipped(!flipped)} aria-label={flipped ? `Answer: ${card.back}` : `Question: ${card.front}. Show the answer`} className="perspective-1000 block h-72 w-full rounded-panel sm:h-80">
         <span className={cn('transform-style-3d relative block h-full w-full transition-transform duration-500 ease-settle', flipped && 'rotate-y-180')}>
-          <span className={cn(FACE, 'bg-field')}><span className="m-auto text-[25px] font-medium leading-[1.25] [overflow-wrap:anywhere]">{card.front}</span></span>
-          <span className={cn(FACE, 'rotate-y-180 bg-done text-on')}><span className="m-auto text-[20px] leading-[1.4] [overflow-wrap:anywhere]">{card.back}</span></span>
+          <span className={cn(FACE, 'bg-wash')}><span className="m-auto text-[20px] font-medium leading-[1.3] [overflow-wrap:anywhere]">{card.front}</span></span>
+          <span className={cn(FACE, 'rotate-y-180 bg-panel shadow-[inset_0_0_0_1.5px_rgb(var(--hollow)/.45)]')}><span className="m-auto text-[18px] leading-[1.45] [overflow-wrap:anywhere]">{card.back}</span></span>
         </span>
       </button>
       <div className="mt-4 flex items-center justify-between">
-        <IconButton variant="secondary" icon={ArrowLeft} label="Previous card" disabled={index === 0} onClick={() => go(-1)} />
+        <IconButton icon={ArrowLeft} label="Previous card" disabled={index === 0} onClick={() => go(-1)} />
         <span className="tabular-nums text-muted">Card {index + 1} of {cards.length}</span>
-        <IconButton variant="secondary" icon={ArrowRight} label="Next card" disabled={index === cards.length - 1} onClick={() => go(1)} />
+        <IconButton icon={ArrowRight} label="Next card" disabled={index === cards.length - 1} onClick={() => go(1)} />
       </div>
     </div>
   );

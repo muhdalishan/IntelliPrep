@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, X } from 'lucide-react';
+import { FileText, MessageCircle } from 'lucide-react';
+import { RowMenu } from './RowMenu';
 import { Button, Card, cn, EmptyState, ProgressBar, Working } from './UIComponents';
 import { notify } from './Feedback';
 import { AnswerOptions } from './study/AnswerOptions';
@@ -17,11 +18,11 @@ const QUESTIONS = 10;
 const LEVEL_ORDER: Level[] = ['easy', 'medium', 'hard', 'very_hard'];
 
 const LevelMeter: React.FC<{ level: Level }> = ({ level }) => (
-  <div className="flex items-center gap-2.5" role="img" aria-label={`Difficulty: ${LEVEL_LABEL[level]}`}>
-    <span className="font-medium">{LEVEL_LABEL[level]}</span>
-    <span className="flex gap-1 rounded-full bg-tube p-1.5">
+  <div className="flex items-center gap-2.5 text-[15px]" role="img" aria-label={`Difficulty: ${LEVEL_LABEL[level]}`}>
+    <span className="text-muted">{LEVEL_LABEL[level]}</span>
+    <span className="flex gap-1">
       {LEVEL_ORDER.map((l, i) => (
-        <span key={l} className={cn('h-3.5 w-3.5 rounded-full transition-colors duration-200', i <= LEVEL_ORDER.indexOf(level) ? 'bg-done' : 'shadow-[inset_0_0_0_2px_rgb(var(--hollow))]')} />
+        <span key={l} className={cn('h-2 w-2 rounded-full transition-colors duration-200', i <= LEVEL_ORDER.indexOf(level) ? 'bg-ink' : 'shadow-[inset_0_0_0_1.5px_rgb(var(--hollow))]')} />
       ))}
     </span>
   </div>
@@ -37,7 +38,7 @@ export const AdaptiveExam: React.FC<{
   material: { text: string; focus?: string; subjectId?: string };
   weakTopics: string[];
   onMissed: (topic: string, explanation: string) => void;
-  onFinished: () => void;
+  onFinished: (summary: AdaptiveSummary) => void;
   onExit: () => void;
 }> = ({ material, weakTopics, onMissed, onFinished, onExit }) => {
   const navigate = useNavigate();
@@ -103,8 +104,9 @@ export const AdaptiveExam: React.FC<{
     if (history.length >= QUESTIONS) {
       setBusy(true);
       try {
-        setSummary(await adaptiveSummary(history));
-        onFinished();
+        const report = await adaptiveSummary(history);
+        setSummary(report);
+        onFinished(report);
       } catch (error) {
         notify(error instanceof Error ? error.message : "Couldn't build the report.", 'error');
       } finally {
@@ -123,6 +125,8 @@ export const AdaptiveExam: React.FC<{
       if (!material.subjectId) return;
       navigate(`/subject/${material.subjectId}?pane=studio&tool=${tool}&focus=${encodeURIComponent(topic)}`);
     };
+    const askAbout = ({ topic, correct, total }: AdaptiveSummary['topics'][number]) =>
+      askNova(`I got ${correct} of ${total} right on ${topic} in an adaptive mock exam. Explain it simply, then ask me one question to check I understand.`);
     return (
       <Card>
         <div ref={top} />
@@ -132,10 +136,14 @@ export const AdaptiveExam: React.FC<{
           next={weakest ? `Go over ${weakest.topic} next` : 'All right. Move on to a new topic'}
           actions={weakest ? (
             <>
-              {material.subjectId && <Button onClick={() => openStudio('flashcards', weakest.topic)}>Review flashcards</Button>}
-              {material.subjectId && <Button variant="secondary" onClick={() => openStudio('summary', weakest.topic)}>Summary</Button>}
-              <Button variant={material.subjectId ? 'secondary' : 'primary'} onClick={() => askNova(`I got ${weakest.correct} of ${weakest.total} right on ${weakest.topic} in an adaptive mock exam. Explain it simply, then ask me one question to check I understand.`)}>Ask Nova</Button>
+              {material.subjectId
+                ? <Button onClick={() => openStudio('flashcards', weakest.topic)}>Review flashcards</Button>
+                : <Button onClick={() => askAbout(weakest)}>Ask Ollie</Button>}
               <Button variant="secondary" onClick={onExit}>Done</Button>
+              {material.subjectId && <RowMenu label={`More for ${weakest.topic}`} items={[
+                { label: 'Summary', icon: FileText, onSelect: () => openStudio('summary', weakest.topic) },
+                { label: 'Ask Ollie', icon: MessageCircle, onSelect: () => askAbout(weakest) },
+              ]} />}
             </>
           ) : <Button onClick={onExit}>Done</Button>}
         >
@@ -166,9 +174,9 @@ export const AdaptiveExam: React.FC<{
   const number = Math.min(history.length + (result ? 0 : 1), QUESTIONS);
   const steps = Array.from({ length: QUESTIONS }, (_, i): Step => {
     const past = history[i];
-    if (i === number - 1 && !result) return { state: 'now', label: `Question ${i + 1}`, content: i + 1 };
-    if (!past) return { state: 'ahead', label: `Question ${i + 1}, to come`, content: i + 1 };
-    return { state: 'done', label: `Question ${i + 1}, ${past.correct ? 'right' : 'wrong'}`, content: past.correct ? <Check className="h-1/2 w-full" /> : <X className="h-1/2 w-full opacity-60" /> };
+    if (i === number - 1 && !result) return { state: 'now', label: `Question ${i + 1}` };
+    if (!past) return { state: 'ahead', label: `Question ${i + 1}, to come` };
+    return { state: past.correct ? 'done' : 'missed', label: `Question ${i + 1}, ${past.correct ? 'right' : 'wrong'}` };
   });
   const writing = busy && chosen === null;
 
@@ -179,7 +187,7 @@ export const AdaptiveExam: React.FC<{
           <p className="font-medium">Question {number} of {QUESTIONS}</p>
           <div className="flex items-center gap-4">
             {current && <LevelMeter level={result?.level ?? current.level} />}
-            <Button variant="secondary" size="sm" onClick={onExit}>End exam</Button>
+            <Button variant="ghost" size="sm" onClick={onExit}>End exam</Button>
           </div>
         </div>
         <StepTube label="Questions" steps={steps} />
@@ -190,16 +198,16 @@ export const AdaptiveExam: React.FC<{
           <Working title={current ? 'Writing the next question' : 'Writing your first question'} />
         ) : (
           <>
-            <div className="py-8 lg:py-8" aria-live="polite">
+            <div className="py-6" aria-live="polite">
               {current.focus_topic && !result && <p className="mb-3 text-muted">On a weak topic: {current.focus_topic}</p>}
-              <h2 className="max-w-[24em] text-[26px] leading-[1.15] tracking-[-.02em] [overflow-wrap:anywhere] lg:text-[38px]">{current.question.question}</h2>
+              <h2 className="max-w-[24em] leading-[1.3] [overflow-wrap:anywhere] lg:text-[24px]">{current.question.question}</h2>
             </div>
             <AnswerOptions key={current.token} options={current.question.options} chosen={chosen} onChoose={answer} correct={result?.correct_index} checking={busy && !result} />
             <div ref={next} aria-live="polite">
               {result && (
                 <div className="animate-in mt-7 flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
                   <div className="min-w-0 max-w-[40em] flex-1 basis-72">
-                    <p className="text-[24px] font-medium">{result.correct ? 'Correct' : 'Not this one'}</p>
+                    <p className="text-[20px] font-medium">{result.correct ? 'Correct' : 'Not this one'}</p>
                     <p className="mt-1.5 text-muted">{result.explanation}</p>
                   </div>
                   <Button onClick={proceed} isLoading={busy}>{history.length >= QUESTIONS ? 'See my results' : 'Next question'}</Button>

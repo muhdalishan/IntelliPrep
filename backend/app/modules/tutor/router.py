@@ -2,7 +2,7 @@
 
 Answers use the notes the student has open and, in an account subject, the passages of its
 uploaded documents that match the question; those come back as sources shown under the reply.
-Nova (the assistant module) also searches across subjects and carries out actions such as
+Ollie (the assistant module) also searches across subjects and carries out actions such as
 reminders and notes.
 """
 

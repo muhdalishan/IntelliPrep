@@ -2,7 +2,7 @@ import { KanbanTask, Reminder, StickyNote } from "../types";
 
 // Planner, board and reminder data for subjects that are only in this browser (the server was
 // unreachable when they were made). The dashboard moves such subjects to the account as soon as it
-// can. Both the workspace tabs and Nova read and write through here.
+// can. Both the workspace tabs and Ollie read and write through here.
 
 type Kind = "tasks" | "notes" | "reminders";
 type ItemOf<K extends Kind> = K extends "tasks" ? KanbanTask : K extends "notes" ? StickyNote : Reminder;
@@ -33,9 +33,9 @@ const newId = (prefix: string) => `${prefix}-${Date.now()}-${Math.floor(Math.ran
 
 const NOTE_COLORS = ["bg-yellow-200", "bg-blue-200", "bg-pink-200", "bg-green-200"];
 
-export const addTask = (subjectId: string, title: string) => {
+export const addTask = (subjectId: string, title: string, more: Partial<Pick<KanbanTask, "status" | "tags">> = {}) => {
   const items = loadItems("tasks", subjectId);
-  saveItems("tasks", subjectId, [...items, { id: newId("task"), title, status: "todo" }], true);
+  saveItems("tasks", subjectId, [...items, { id: newId("task"), title, status: "todo", ...more }], true);
 };
 
 export const addNote = (subjectId: string, title: string, content?: string | null) => {

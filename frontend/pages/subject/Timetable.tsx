@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { Button, Field, IconButton, Input, Modal, Row, Select } from '../../components/UIComponents';
 import { formatDue } from '../../services/studyStore';
 import { Subject } from '../../types';
@@ -17,7 +17,7 @@ const AddClass: React.FC<{ onAdd: (item: Schedule[number]) => void; onClose: () 
   };
   return (
     <Modal title="Add a class" onClose={onClose} footer={<>
-      <Button variant="secondary" onClick={onClose}>Cancel</Button>
+      <Button variant="ghost" onClick={onClose}>Cancel</Button>
       <Button type="submit" form={form}>Save class</Button>
     </>}>
       <form id={form} onSubmit={submit} className="grid gap-5">
@@ -29,17 +29,19 @@ const AddClass: React.FC<{ onAdd: (item: Schedule[number]) => void; onClose: () 
   );
 };
 
-/** The exam date and this subject's classes. */
+/** The exam date, who teaches it, and this subject's classes. */
 export const Timetable: React.FC<{
   examDate?: string;
   schedule: Schedule;
+  /** The teacher and credits, in one line. */
+  about?: string;
   onExamDate?: (date: string) => void;
   onSchedule?: (schedule: Schedule) => void;
-}> = ({ examDate, schedule, onExamDate, onSchedule }) => {
+}> = ({ examDate, schedule, about, onExamDate, onSchedule }) => {
   const [adding, setAdding] = useState(false);
   return (
-    <section aria-labelledby="timetable-title">
-      <h2 id="timetable-title" className="mb-2">Timetable</h2>
+    <div className="max-w-[640px]">
+      {about && <p className="text-[15px] text-muted">{about}</p>}
       <div>
         <Row title={onExamDate ? <label htmlFor="exam-date">Exam</label> : 'Exam'} className="flex-nowrap [&>div:first-child]:basis-0">
           {onExamDate
@@ -53,8 +55,8 @@ export const Timetable: React.FC<{
           </Row>
         ))}
       </div>
-      {onSchedule && <Button variant="secondary" className="mt-2 bg-panel" onClick={() => setAdding(true)}>Add a class</Button>}
+      {onSchedule && <Button variant="ghost" size="sm" icon={Plus} className="-ml-3.5" onClick={() => setAdding(true)}>Add a class</Button>}
       {adding && onSchedule && <AddClass onAdd={item => onSchedule([...schedule, item])} onClose={() => setAdding(false)} />}
-    </section>
+    </div>
   );
 };

@@ -1,6 +1,6 @@
 """Where a reminder can go, and how it gets there.
 
-- app: shown by Nova while IntelliPrep is open; delivery just makes it appear in
+- app: shown by Ollie while IntelliPrep is open; delivery just makes it appear in
   the inbox the app checks.
 - email: sent by the backend through Resend when it's set up, otherwise through n8n.
 - telegram (and email without Resend): handed to the n8n workflow, which sends the message. The

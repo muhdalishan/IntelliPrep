@@ -18,14 +18,14 @@ interface TileProps {
 
 /** One person in the meeting: their video or initials. The ring is around whoever is speaking. */
 export const Tile: React.FC<TileProps> = ({ name, you, track, screen, mic, hand, speaking, weak, reaction, large }) => (
-  <div className="relative grid min-h-0 place-items-center overflow-hidden rounded-[28px] bg-panel">
-    {track ? <VideoView track={track} mirrored={you && !screen} contain={screen} /> : <Avatar name={name} className={large ? 'h-32 w-32 text-[46px]' : 'h-16 w-16 text-[23px]'} />}
-    {speaking && mic && <span aria-hidden="true" className="absolute inset-0 rounded-[28px] shadow-[inset_0_0_0_4px_rgb(var(--here))]" />}
+  <div className="relative grid min-h-0 place-items-center overflow-hidden rounded-panel bg-panel">
+    {track ? <VideoView track={track} mirrored={you && !screen} contain={screen} /> : <Avatar name={name} className={large ? 'h-20 w-20 text-[26px]' : 'h-14 w-14 text-[19px]'} />}
+    {speaking && mic && <span aria-hidden="true" className="absolute inset-0 rounded-panel shadow-[inset_0_0_0_2px_rgb(var(--here))]" />}
     <div className="absolute inset-x-3 top-3 flex flex-wrap gap-1.5 text-[15px]">
-      {hand && <span className="flex h-8 items-center rounded-full bg-here px-3 text-on">Hand raised</span>}
-      {weak && <span className="flex h-8 items-center rounded-full bg-tube px-3" title="Their connection is weak; video may freeze">Weak connection</span>}
+      {hand && <span className="flex h-7 items-center rounded-full bg-here px-2.5 text-on">Hand raised</span>}
+      {weak && <span className="flex h-7 items-center rounded-full bg-tube px-2.5" title="Their connection is weak; video may freeze">Weak connection</span>}
     </div>
-    <div className="absolute bottom-3 left-3 flex h-8 max-w-[calc(100%-24px)] items-center gap-2 rounded-full bg-tube px-3 text-[15px]">
+    <div className="absolute bottom-3 left-3 flex h-7 max-w-[calc(100%-24px)] items-center gap-2 rounded-full bg-tube px-2.5 text-[14px]">
       {!mic && <MicOff className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-label="Muted" />}
       {screen && <MonitorUp className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-label="Sharing screen" />}
       <span className="truncate">{you && name !== 'You' ? `${name} (you)` : name}</span>

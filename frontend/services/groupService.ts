@@ -1,4 +1,5 @@
 import { apiBlob, apiFetch } from "./apiClient";
+import { rememberedBy } from "./remembered";
 
 export interface GroupSummary {
   id: string;
@@ -88,7 +89,10 @@ export interface Shareable {
 const post = <T>(path: string, body?: unknown) =>
   apiFetch<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
-export const listGroups = () => apiFetch<GroupSummary[]>("/groups");
+// Kept only while the page is open: group names and messages are other students' too.
+const allGroups = rememberedBy(() => apiFetch<GroupSummary[]>("/groups"));
+export const listGroups = () => allGroups.ask();
+export const lastGroups = () => allGroups.last();
 export const getGroup = (id: string) => apiFetch<GroupDetail>(`/groups/${id}`);
 export const createGroup = (name: string) => post<GroupDetail>("/groups", { name });
 export const joinGroup = (inviteCode: string) => post<GroupDetail>("/groups/join", { invite_code: inviteCode });

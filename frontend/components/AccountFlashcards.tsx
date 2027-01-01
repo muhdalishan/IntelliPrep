@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FlashcardSkeleton } from './Skeleton';
+import { Layers, Plus } from 'lucide-react';
 import { Button, Card, EmptyState, ProgressBar } from './UIComponents';
 import { confirmAction, notify } from './Feedback';
 import { Deck, deckCards, deleteDeck, DueCard, dueCards, listDecks, Rating, reviewCard, savedAt } from '../services/studyService';
@@ -19,14 +21,17 @@ const days = (n: number) => (n === 1 ? 'tomorrow' : `in ${n} days`);
 export const AccountFlashcards: React.FC<{
   subjectId: string;
   refreshKey: number;
-  input: React.ReactNode;
+  /** Opens the pop-up that makes a deck. */
+  onNew: () => void;
+  /** A deck is being written. */
+  writing: boolean;
+  /** Shown while there is no deck yet, and while one is being written. */
+  start: React.ReactNode;
   onFlagWeak: (card: { front: string; back: string }) => void;
   onReviewed: () => void;
   initialDeckId?: string | null;
   onDeckOpened?: () => void;
-  stacked?: boolean;
-  embedded?: boolean;
-}> = ({ subjectId, refreshKey, input, onFlagWeak, onReviewed, initialDeckId = null, onDeckOpened, stacked = false, embedded = false }) => {
+}> = ({ subjectId, refreshKey, onNew, writing, start, onFlagWeak, onReviewed, initialDeckId = null, onDeckOpened }) => {
   const [decks, setDecks] = useState<Deck[]>([]);
   const [deckId, setDeckId] = useState<string | undefined>();
   // Flip through a whole deck, due or not.
@@ -81,7 +86,7 @@ export const AccountFlashcards: React.FC<{
   }, [initialDeckId, state, decks, onDeckOpened]);
 
   const card = queue[0];
-  useQuietOwl(Boolean(card));
+  useQuietOwl(Boolean(card) && !writing);
   const deckName = deckId ? decks.find(d => d.id === deckId)?.title : undefined;
 
   const rate = async (value: Rating) => {
@@ -126,65 +131,59 @@ export const AccountFlashcards: React.FC<{
   const session = reviewed + dueTotal;
   const hasDecks = decks.length > 0;
 
-  const emptyBody = state === 'loading' ? (
-    <p className={embedded ? 'py-4 text-[14px] text-muted' : 'py-16 text-center text-muted'} role="status">Loading your cards</p>
-  ) : state === 'failed' ? (
-    <EmptyState pose="oops" title="Couldn't load your flashcards" note={problem} action={<Button onClick={load}>Try again</Button>} className={embedded ? 'py-4 [&_.h-36]:h-20 [&_.mb-5]:mb-2' : undefined} />
-  ) : hasDecks ? (
-    <EmptyState pose="celebrating" title="All caught up for today" note="Cards come back when due. Study a deck anytime from Library." className={embedded ? 'py-4 [&_.h-36]:h-20 [&_.mb-5]:mb-2' : undefined} />
-  ) : (
-    <EmptyState title="No decks yet" note="Use your checked sources or enter a topic below to make one." className={embedded ? 'py-4 [&_.h-36]:h-20 [&_.mb-5]:mb-2' : undefined} />
-  );
+  const emptyBody = state === 'failed' ? (
+    <EmptyState pose="oops" title="Couldn't load your flashcards" note={problem} action={<Button onClick={load}>Try again</Button>} />
+  ) : <EmptyState pose="celebrating" title="All caught up for today" note="You can still study a deck below" />;
+
+  const review = (deck: Deck) => setDeckId(deck.id);
 
   return (
-    <div className={stacked || embedded ? 'grid items-start gap-5' : 'grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]'}>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
-        <section>
-          <div className="mb-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+    <div className={hasDecks ? 'grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_380px]' : 'grid'}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+        {hasDecks && !writing && (
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
             <div className="min-w-0">
-              <h2 className={embedded ? 'text-[20px] [overflow-wrap:anywhere]' : '[overflow-wrap:anywhere]'}>{deckName ?? 'Due today'}</h2>
-              {state === 'ready' && hasDecks && <p className="mt-0.5 text-[14px] text-muted">{dueTotal > 0 && `${dueTotal} ${dueTotal === 1 ? 'card' : 'cards'} to review, `}{streak}-day streak</p>}
+              <h2 className="[overflow-wrap:anywhere]">{deckName ?? 'Due today'}</h2>
+              <p className="text-[15px] text-muted">{dueTotal > 0 && `${dueTotal} ${dueTotal === 1 ? 'card' : 'cards'} to review, `}{streak}-day streak</p>
             </div>
-            {deckId && <Button variant="secondary" size="sm" className="bg-panel" onClick={() => setDeckId(undefined)}>Show all decks</Button>}
+            <div className="flex gap-1">
+              {deckId && <Button variant="ghost" onClick={() => setDeckId(undefined)}>Show all decks</Button>}
+              <Button icon={Plus} onClick={onNew}>Make flashcards</Button>
+            </div>
           </div>
-
-          {card ? (
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-              {session <= MOST_CIRCLES ? (
-                <StepTube
-                  label="Cards due"
-                  steps={Array.from({ length: session }, (_, i) => ({ state: i < reviewed ? 'done' : i === reviewed ? 'now' : 'ahead', label: `Card ${i + 1}` }))}
-                />
-              ) : <ProgressBar value={(reviewed / session) * 100} label="Cards reviewed" />}
-              <ReviewCard key={card.id} card={card} flipped={flipped} onFlip={() => setFlipped(f => !f)} focus={reviewed > 0} />
-              <div className="min-h-20">
-                {flipped ? <RatingTube onRate={rate} disabled={rating} /> : (
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button size="lg" onClick={() => setFlipped(true)}>Show answer</Button>
-                    <Button size="lg" variant="secondary" className="bg-panel" onClick={() => onFlagWeak(card)}>Flag as weak</Button>
-                  </div>
-                )}
+        )}
+        {writing || (state === 'ready' && !hasDecks) ? start : (
+          <section aria-label="Review">
+            {card ? (
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+                {session <= MOST_CIRCLES ? (
+                  <StepTube
+                    label="Cards due"
+                    steps={Array.from({ length: session }, (_, i) => ({ state: i < reviewed ? 'done' : i === reviewed ? 'now' : 'ahead', label: `Card ${i + 1}` }))}
+                  />
+                ) : <ProgressBar value={(reviewed / session) * 100} label="Cards reviewed" />}
+                <ReviewCard key={card.id} card={card} flipped={flipped} onFlip={() => setFlipped(f => !f)} focus={reviewed > 0} />
+                <div className="min-h-14">
+                  {flipped ? <RatingTube onRate={rate} disabled={rating} /> : (
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <Button onClick={() => setFlipped(true)}>Show answer</Button>
+                      <Button variant="ghost" onClick={() => onFlagWeak(card)}>Flag as weak</Button>
+                    </div>
+                  )}
+                </div>
+                {lastNext && <p className="text-center text-[15px] text-muted" role="status">{lastNext}</p>}
               </div>
-              {lastNext && <p className="text-center text-muted" role="status">{lastNext}</p>}
-            </div>
-          ) : embedded ? (
-            <div className="rounded-card bg-field/60 px-4 py-2">{emptyBody}</div>
-          ) : (
-            <Card>{emptyBody}</Card>
-          )}
-        </section>
-        {input}
+            ) : state === 'loading' ? <FlashcardSkeleton /> : <Card>{emptyBody}</Card>}
+          </section>
+        )}
+        {state === 'failed' && !hasDecks && !writing && start}
       </div>
 
-      {!embedded && (hasDecks || state !== 'failed') && <SavedPanel title="Saved decks" state={state} empty="Decks you make are kept here">
+      {hasDecks && <SavedPanel title="Your decks" state={state}>
         {decks.map(deck => (
-          <SavedRow key={deck.id} title={deck.title} onDelete={() => remove(deck)}
-            note={`${deck.card_count} cards, ${deck.mastered_count} learned, ${savedAt(deck.created_at)}`}>
-            <Button size="sm" variant="secondary" onClick={() => study(deck)}>Study deck</Button>
-            <Button size="sm" variant="secondary" disabled={deck.due_count === 0} aria-pressed={deck.id === deckId} onClick={() => setDeckId(deck.id)}>
-              {deck.due_count === 0 ? 'Nothing due' : `Review ${deck.due_count} due`}
-            </Button>
-          </SavedRow>
+          <SavedRow key={deck.id} title={deck.title} onDelete={() => remove(deck)} note={`${deck.card_count} cards, ${deck.mastered_count} learned`}
+            action={deck.due_count ? `Review ${deck.due_count}` : 'Study'} onOpen={() => { if (deck.due_count) review(deck); else void study(deck); }}
+            more={deck.due_count ? [{ label: 'Study the whole deck', icon: Layers, onSelect: () => { void study(deck); } }] : []} />
         ))}
       </SavedPanel>}
       {studying && <ResourceViewer resource={{ kind: 'deck', title: studying.title, subject: '', cards: studying.cards }} from="your decks" onClose={() => setStudying(null)} />}

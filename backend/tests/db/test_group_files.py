@@ -276,3 +276,36 @@ def test_voice_notes_are_written_out_for_the_group(client, students, pg_uri, mon
         (note["id"], "done"),
         (broken["id"], "failed"),
     }
+
+
+def test_a_voice_note_is_paid_for_by_its_sender(db, pg_uri, monkeypatch) -> None:
+    import asyncio
+
+    from app.core import llm
+    from app.core.usage import record_use
+    from app.modules.groups import router as groups
+
+    engine = create_async_engine(
+        pg_uri.replace("postgresql://", "postgresql+asyncpg://"), poolclass=NullPool
+    )
+    monkeypatch.setattr(groups, "get_sessionmaker", lambda: async_sessionmaker(engine))
+
+    async def transcribe(*_):
+        record_use("gpt-4o-mini-transcribe", 0, 400, seconds=8)
+        return "Meet at five"
+
+    monkeypatch.setattr(llm, "transcribe", transcribe)
+    sender, broke, paused = (str(db.new_user(name)) for name in ("Sender", "Broke", "Paused"))
+    db.conn.execute("insert into ai_credits (user_id, daily_micros) values (%s, 0)", (broke,))
+    db.conn.execute("insert into ai_credits (user_id, paused) values (%s, true)", (paused,))
+
+    def write_out(uid):
+        return asyncio.run(groups._write_out(uid, WEBM, "note.webm", "audio/webm"))
+
+    assert write_out(sender) == "Meet at five"
+    assert write_out(broke) is None and write_out(paused) is None
+    charged = db.conn.execute(
+        "select feature, cost_micros, seconds from ai_usage_detail where user_id = any(%s::uuid[])",
+        ([sender, broke, paused],),
+    ).fetchall()
+    assert [tuple(row.values()) for row in charged] == [("voice", 400, 8)]

@@ -17,7 +17,7 @@ export interface Placed {
   node: MapNode;
   x: number;
   y: number;
-  /** The name's pill, without the open and close button after it. */
+  /** The dot and name, without the open and close button after them. */
   w: number;
   open: boolean;
 }
@@ -28,23 +28,26 @@ export const LEVEL: Record<MasteryStatus, string> = {
   strong: 'Strong', good: 'Good', shaky: 'Shaky', weak: 'Weak', untested: 'Not tested',
 };
 
-/** The three states every tube shows: learned, needs work, still to come. */
+/** The three states every line of topics shows: learned, needs work, still to come. */
 export const stateOf = (status: MasteryStatus): 'done' | 'here' | 'hollow' =>
   (status === 'strong' || status === 'good' ? 'done' : status === 'untested' ? 'hollow' : 'here');
 
 export const FONT = '"Gabarito Variable", system-ui, sans-serif';
-export const FONT_SIZE = 17;
-export const NODE_H = 48;
+export const FONT_SIZE = 16;
+export const NODE_H = 36;
 /** The open and close button after a part with children. */
-export const TOGGLE = 40;
-const ROW_GAP = 10;
-const COL_GAP = 60;
-const PAD = { root: 24, chapter: 20, topic: 22, sub: 18 };
+export const TOGGLE = 32;
+/** The middle of the dot, from the part's left edge. */
+export const DOT_AT = 14;
+const ROW_GAP = 6;
+const COL_GAP = 48;
+const PAD = 10;
 const MAX_LABEL = 44;
 
 export const short = (s: string) => (s.length > MAX_LABEL ? `${s.slice(0, MAX_LABEL - 1)}…` : s);
 export const weightOf = (kind: MapNode['kind']) => (kind === 'root' || kind === 'chapter' ? 500 : 400);
-export const padOf = (kind: MapNode['kind']) => PAD[kind];
+/** Where the name starts: after the dot, if there is one. */
+export const textAt = (node: MapNode) => (node.status ? DOT_AT + 12 : PAD);
 /** Where the open and close button ends. */
 export const rightOf = (p: Placed) => p.x + p.w + (p.node.children.length ? TOGGLE : 0);
 
@@ -85,7 +88,7 @@ export const openable = (root: MapNode): string[] => (root.children.length ? [ro
 export const layout = (root: MapNode, open: Set<string>): MapLayout => {
   // Column widths from the widest visible node at each depth.
   const widths: number[] = [];
-  const nodeWidth = (n: MapNode) => Math.ceil(textWidth(short(n.label), weightOf(n.kind))) + padOf(n.kind) * 2;
+  const nodeWidth = (n: MapNode) => Math.ceil(textWidth(short(n.label), weightOf(n.kind))) + textAt(n) + PAD;
   const visit = (n: MapNode, depth: number) => {
     widths[depth] = Math.max(widths[depth] ?? 0, nodeWidth(n) + (n.children.length ? TOGGLE : 0));
     if (open.has(n.id)) n.children.forEach(c => visit(c, depth + 1));

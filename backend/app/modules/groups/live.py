@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from app.core import daily
+from app.core.blocks import AccountBlocked
 from app.core.config import get_settings
 from app.core.security import CurrentUser, dev_user, get_current_user, user_from_token
 from app.db.session import get_sessionmaker, user_session
@@ -141,7 +142,10 @@ async def _authenticate(socket: WebSocket, group_id: UUID) -> tuple[CurrentUser,
             return None
     except HTTPException:
         return None
-    name = await _member_name(user, group_id)
+    try:
+        name = await _member_name(user, group_id)
+    except AccountBlocked:
+        return None
     return None if name is None else (user, name)
 
 

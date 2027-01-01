@@ -1,28 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
-import { Button, Row, Spinner } from './UIComponents';
+import { RowMenu } from './RowMenu';
+import { Button, Spinner } from './UIComponents';
+import { SettingRow } from '../pages/settings/SettingsSection';
 import { confirmAction, notify } from './Feedback';
 
 // The private calendar link: exam dates, classes and reminders in Google Calendar, Apple Calendar
 // or Outlook. Anyone with the link can see those, so it can be replaced or turned off.
 
-interface Link {
+export interface CalendarUrls {
   url: string | null;
   google_url: string | null;
 }
 
-export const CalendarLink: React.FC = () => {
-  const [link, setLink] = useState<Link | null>(null);
+export interface Calendar {
+  /** Null while loading, and when the server can't be reached. */
+  link: CalendarUrls | null;
+  failed: boolean;
+  reload: () => void;
+  setLink: (link: CalendarUrls) => void;
+}
+
+export const CalendarLink: React.FC<{ calendar: Calendar }> = ({ calendar: { link, failed, reload, setLink } }) => {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState(false);
-
-  const load = () => {
-    setError(false);
-    apiFetch<Link>('/calendar/link').then(setLink).catch(() => setError(true));
-  };
-  useEffect(load, []);
 
   const make = async (replacing: boolean) => {
     if (replacing) {
@@ -35,7 +37,7 @@ export const CalendarLink: React.FC = () => {
     }
     setBusy(true);
     try {
-      setLink(await apiFetch<Link>('/calendar/link', { method: 'POST' }));
+      setLink(await apiFetch<CalendarUrls>('/calendar/link', { method: 'POST' }));
     } catch (e) {
       notify(e instanceof Error ? e.message : "Couldn't make the link", 'error');
     } finally {
@@ -73,41 +75,32 @@ export const CalendarLink: React.FC = () => {
     }
   };
 
-  if (error) {
-    return (
-      <Row className="py-0" title="Can't reach the server" note="Your calendar link will show here once it answers">
-        <Button variant="secondary" onClick={load}>Try again</Button>
-      </Row>
-    );
-  }
-  if (!link) return <p role="status" className="flex h-12 items-center gap-3 text-muted"><Spinner />Checking for your link</p>;
-
-  if (!link.url) {
-    return (
-      <Row className="py-0" title="Calendar link" note="Works with Google Calendar, Apple Calendar and Outlook, and updates by itself">
-        <Button onClick={() => make(false)} isLoading={busy}>{busy ? 'Making…' : 'Make my calendar link'}</Button>
-      </Row>
-    );
-  }
+  if (failed) return (
+    <SettingRow id="settings-calendar" title="Calendar link" note="Can't reach the server"><Button variant="secondary" size="sm" onClick={reload}>Try again</Button></SettingRow>
+  );
+  if (!link) return <SettingRow id="settings-calendar" title="Calendar link"><Spinner /></SettingRow>;
+  if (!link.url) return (
+    <SettingRow id="settings-calendar" title="Calendar link" note="Exam dates, classes and reminders in Google, Apple or Outlook">
+      <Button variant="secondary" size="sm" onClick={() => void make(false)} isLoading={busy}>Make link</Button>
+    </SettingRow>
+  );
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap gap-2">
-        <a href={link.google_url ?? '#'} target="_blank" rel="noopener noreferrer"
-          className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-btn px-5 font-medium text-btntext transition-opacity duration-150 hover:opacity-90 max-sm:w-full">
-          Add to Google Calendar<ExternalLink className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+    <div id="settings-calendar" className="scroll-mt-6 pb-3">
+      <SettingRow title="Calendar link" note="Anyone with it can see your exam dates, classes and reminders">
+        <Button variant="secondary" size="sm" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy link'}</Button>
+        <RowMenu label="More for the calendar link" className="-mr-2" items={[
+          { label: 'Replace link', disabled: busy, onSelect: () => void make(true) },
+          { label: 'Turn off link', danger: true, disabled: busy, onSelect: () => void turnOff() },
+        ]} />
+      </SettingRow>
+      <p className="select-all rounded-item bg-wash px-3.5 py-2 text-[15px] text-muted [overflow-wrap:anywhere]">{link.url}</p>
+      {link.google_url && (
+        <a href={link.google_url} target="_blank" rel="noopener noreferrer"
+          className="-ml-3.5 mt-1 inline-flex h-[var(--control-sm)] items-center gap-2 rounded-full px-3.5 text-[15px] font-medium text-muted transition-colors hover:bg-wash hover:text-ink">
+          Add to Google Calendar<ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         </a>
-        <Button variant="secondary" className="max-sm:w-full" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</Button>
-      </div>
-      <p className="select-all rounded-[24px] bg-field px-5 py-3 [overflow-wrap:anywhere]">{link.url}</p>
-      <p className="max-w-[40em] text-muted">
-        For Apple Calendar or Outlook, copy the link and subscribe from URL. Google refreshes it every few hours.
-        Anyone with this link can see your exam dates, classes and reminders.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" onClick={() => make(true)} disabled={busy}>Replace link</Button>
-        <Button variant="danger" onClick={turnOff} disabled={busy}>Turn off</Button>
-      </div>
+      )}
     </div>
   );
 };

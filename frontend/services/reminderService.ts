@@ -1,4 +1,5 @@
 import { apiFetch } from "./apiClient";
+import { rememberedBy } from "./remembered";
 
 export type ReminderChannel = "app" | "telegram" | "email" | "push" | "whatsapp" | "sms";
 
@@ -62,10 +63,12 @@ export const createReminder = (input: {
     }),
   });
 
-export const listReminders = (subjectKey?: string) =>
+const reminders = rememberedBy((subjectKey: string) =>
   apiFetch<ServerReminder[]>(
     `/notifications/reminders${subjectKey ? `?subject_key=${encodeURIComponent(subjectKey)}` : ""}`
-  );
+  ), { key: "reminders" });
+export const listReminders = reminders.ask;
+export const lastReminders = reminders.last;
 
 export const deleteReminder = (id: string) =>
   apiFetch<void>(`/notifications/reminders/${id}`, { method: "DELETE" });
@@ -75,7 +78,10 @@ export const fetchInbox = () => apiFetch<ServerReminder[]>("/notifications/inbox
 export const markSeen = (id: string) =>
   apiFetch<void>(`/notifications/reminders/${id}/seen`, { method: "POST" });
 
-export const getPreferences = () => apiFetch<NotificationPreferences>("/notifications/preferences");
+// Holds the phone number and email, so it is kept only while the page is open.
+const preferences = rememberedBy(() => apiFetch<NotificationPreferences>("/notifications/preferences"));
+export const getPreferences = () => preferences.ask();
+export const lastPreferences = () => preferences.last();
 
 export const updatePreferences = (changes: Partial<Pick<NotificationPreferences, "quiet_hours_start" | "quiet_hours_end" | "timezone" | "phone" | "weekly_email">>) =>
   apiFetch<NotificationPreferences>("/notifications/preferences", {

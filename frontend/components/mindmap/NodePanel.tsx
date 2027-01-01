@@ -17,7 +17,7 @@ const Facts: React.FC<{ node: MapNode; subject: SubjectMastery }> = ({ node, sub
     topic.trend !== 'steady' && topic.trend, topic.fixed && 'weak point fixed',
   ].filter(Boolean).join(', ');
   return (
-    <div className="mt-3 grid gap-1 text-[16px] text-muted">
+    <div className="mt-3 grid gap-1 text-[15px] text-muted">
       <p className="text-ink">
         {stateOf(status) === 'hollow' ? 'Not in a quiz or exam yet' : <>
           <span className="font-medium">{LEVEL[status]}</span>
@@ -42,19 +42,19 @@ export const NodePanel: React.FC<{
     ? `Give me a short overview of the chapter "${node.label}" in ${subject.name}, with its key ideas.`
     : `Explain "${focus}" (${subject.name}) simply, with an example.` } }));
   return (
-    <section aria-label={node.label} className="animate-in max-h-full overflow-y-auto rounded-[28px] bg-field p-5" onPointerDown={e => e.stopPropagation()}>
+    <section aria-label={node.label} className="animate-in max-h-full overflow-y-auto rounded-card border border-line bg-panel p-4 shadow-[0_4px_16px_rgba(0,0,0,.1)]" onPointerDown={e => e.stopPropagation()}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-          <p className="text-[16px] text-muted">{node.kind === 'chapter' ? 'Chapter' : node.kind === 'topic' ? node.chapter : `${node.chapter}, ${node.parentTopic}`}</p>
-          <h3 className="text-[20px]">{node.label}</h3>
+          <p className="text-[15px] text-muted">{node.kind === 'chapter' ? 'Chapter' : node.kind === 'topic' ? node.chapter : `${node.chapter}, ${node.parentTopic}`}</p>
+          <h3 className="text-[18px]">{node.label}</h3>
         </div>
-        <IconButton label="Close" icon={X} size="sm" className="-mr-2 -mt-1.5 hover:bg-line" onClick={onClose} />
+        <IconButton label="Close" icon={X} size="sm" className="-mr-2 -mt-1.5" onClick={onClose} />
       </div>
       <Facts node={node} subject={subject} />
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Button size="sm" className="max-sm:px-3.5" onClick={() => onPractise(focus)}>Practise</Button>
-        <Button size="sm" variant="secondary" className="bg-panel max-sm:px-3.5" onClick={askNova}>Ask Nova</Button>
-        <Button size="sm" variant="secondary" className="bg-panel max-sm:px-3.5" onClick={() => onSummary(focus)}>Summary</Button>
+      <div className="mt-4 flex flex-wrap gap-1">
+        <Button size="sm" onClick={() => onPractise(focus)}>Practise</Button>
+        <Button size="sm" variant="ghost" onClick={askNova}>Ask Ollie</Button>
+        <Button size="sm" variant="ghost" onClick={() => onSummary(focus)}>Summary</Button>
       </div>
     </section>
   );

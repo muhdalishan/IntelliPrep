@@ -1,178 +1,145 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronsDownUp, ChevronsUpDown, Download, Maximize2, Minus, Plus } from 'lucide-react';
-import { getMastery, mapChapters, MasteryStatus, SubjectMastery } from '../services/masteryService';
-import { notify } from './Feedback';
-import { Branches } from './mindmap/Branches';
-import { downloadMap } from './mindmap/download';
-import { NodePanel } from './mindmap/NodePanel';
-import { Sources } from './mindmap/Sources';
-import { buildTree, layout, MapNode, openable, Placed, stateOf } from './mindmap/tree';
-import { useInk } from './mindmap/useInk';
-import { useMapView } from './mindmap/useMapView';
-import { Button, Card, cn, EmptyState, Spinner, Working } from './UIComponents';
+import React, { useCallback, useEffect, useState } from 'react';
+import { TilesSkeleton } from './Skeleton';
+import { ArrowLeft, Network, Trash2 } from 'lucide-react';
+import { deleteMap, getMastery, lastMaps, lastMastery, listMaps, makeMap, mapChapters, SavedMap, SubjectMastery } from '../services/masteryService';
+import { savedAt } from '../services/studyService';
+import { confirmAction, notify } from './Feedback';
+import { asSubject } from './mindmap/asSubject';
+import { MapView } from './mindmap/MapView';
+import { RowMenu } from './RowMenu';
+import { MakeCard } from './study/MakeCard';
+import { useMaker } from './study/useMaker';
+import { Button, Card, EmptyState, Working } from './UIComponents';
 
-// The subject's mind map: chapters, topics and subtopics read from its notes, each topic filled in
-// by how well the student knows it (from their quiz and exam answers).
+// The subject's mind maps: one of all its notes, and any the student made from notes or a topic they
+// picked. Each topic has a dot for how well they know it, from their quiz and exam answers.
 
-const KEY: { state: ReturnType<typeof stateOf>; label: string; className: string }[] = [
-  { state: 'done', label: 'Learned', className: 'bg-done' },
-  { state: 'here', label: 'Needs work', className: 'bg-here' },
-  { state: 'hollow', label: 'Not tested', className: 'border-[3px] border-hollow' },
-];
+interface MapChoice { notes: string[]; topic: string }
 
-const Legend: React.FC<{ counts: SubjectMastery['counts'] }> = ({ counts }) => (
-  <ul aria-label="Topics by how well you know them" className="no-scrollbar mr-auto flex h-12 items-center gap-2 overflow-x-auto rounded-full bg-tube pl-3 pr-4 text-[15px] text-white max-sm:w-full max-sm:justify-between sm:gap-5 sm:pr-5 sm:text-[16px]">
-    {KEY.map(({ state, label, className }) => (
-      <li key={state} className="flex items-center gap-1.5 whitespace-nowrap sm:gap-2">
-        <span className={cn('h-6 w-6 shrink-0 rounded-full max-sm:h-4 max-sm:w-4', className, state === 'hollow' && 'max-sm:border-2')} aria-hidden="true" />
-        <span>{label} <span className="tabular-nums">{Object.entries(counts).reduce((sum, [status, n]) => sum + (stateOf(status as MasteryStatus) === state ? n : 0), 0)}</span></span>
-      </li>
-    ))}
-  </ul>
+/** The map of all the notes. It is also where the subject's topics come from. */
+const ALL = 'all';
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const sizeOf = (chapters: { topics: unknown[] }[]) => `${plural(chapters.length, 'chapter')}, ${plural(chapters.reduce((sum, c) => sum + c.topics.length, 0), 'topic')}`;
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : 'Check your connection and try again');
+
+const MapRow: React.FC<{ title: string; note: string; onOpen: () => void; onDelete?: () => void }> = ({ title, note, onOpen, onDelete }) => (
+  <li className="flex items-center gap-1 rounded-card bg-panel pr-2 transition-colors duration-150 hover:bg-wash">
+    <button type="button" onClick={onOpen} className="flex min-h-16 min-w-0 flex-1 items-center gap-4 rounded-card p-4 text-left">
+      <Network className="h-6 w-6 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 font-medium [overflow-wrap:anywhere]">{title}</span>
+        <span className="block text-[15px] text-muted">{note}</span>
+      </span>
+    </button>
+    {onDelete && <RowMenu label={`More for ${title}`} items={[{ label: 'Delete', icon: Trash2, danger: true, onSelect: onDelete }]} />}
+  </li>
 );
 
-interface Props {
+export const MindMap: React.FC<{
   subjectId: string;
-  subjectName: string;
   /** Opens a quiz on this topic. */
   onPractise: (topic: string) => void;
   /** Opens a summary of this topic. */
   onSummary: (topic: string) => void;
-  /** Goes to the Documents tab. */
+  /** Goes to the notes. */
   onUpload: () => void;
-}
-
-export const MindMap: React.FC<Props> = ({ subjectId, subjectName, onPractise, onSummary, onUpload }) => {
-  const ink = useInk();
-  const [subject, setSubject] = useState<SubjectMastery | null>(null);
+}> = ({ subjectId, onPractise, onSummary, onUpload }) => {
+  const [subject, setSubject] = useState<SubjectMastery | null>(() => lastMastery(subjectId)?.subjects[0] ?? null);
+  const [maps, setMaps] = useState<SavedMap[] | null>(() => lastMaps(subjectId) ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [mapping, setMapping] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
-  const tried = useRef(false);
-  const svg = useRef<SVGSVGElement>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [making, setMaking] = useState(false);
 
   const load = useCallback(async () => {
+    setError(null);
     try {
-      const { subjects } = await getMastery(subjectId);
+      const [{ subjects }, saved] = await Promise.all([getMastery(subjectId), listMaps(subjectId)]);
       setSubject(subjects[0] ?? null);
-      setError(null);
-      return subjects[0] ?? null;
+      setMaps(saved);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Check your connection and try again');
-      return null;
+      setError(reasonOf(e));
     }
   }, [subjectId]);
+  useEffect(() => { void load(); }, [load]);
 
-  const remap = useCallback(async () => {
-    setMapping(true);
+  const sources = subject?.sources ?? [];
+  const hasAll = Boolean(subject?.has_outline && subject.chapters.length > 0);
+  const existing = ({ notes, topic }: MapChoice): string | undefined => {
+    if (!topic && notes.length === sources.length) return hasAll && !subject?.outline_stale ? ALL : undefined;
+    return maps?.find(m => (m.topic ?? '').toLowerCase() === topic.toLowerCase() && m.document_ids.length === notes.length && notes.every(n => m.document_ids.includes(n)))?.id;
+  };
+  /** Opens the map of this choice, making it first if there isn't one. Resolves to whether it worked. */
+  const make = async (choice: MapChoice): Promise<boolean> => {
+    const before = existing(choice);
+    if (before) { setOpen(before); return true; }
+    setMaking(true);
     try {
-      await mapChapters(subjectId);
-      await load();
-    } catch (e) {
-      notify(e instanceof Error ? e.message : "Couldn't make the mind map", 'error');
-    } finally {
-      setMapping(false);
-    }
-  }, [subjectId, load]);
-
-  // Load, then make (or bring up to date) the map once if the notes have changed.
-  useEffect(() => {
-    tried.current = false;
-    setSubject(null);
-    setSelected(null);
-    load().then(s => {
-      if (s && s.has_notes && (!s.has_outline || s.outline_stale) && !tried.current) {
-        tried.current = true;
-        remap();
+      if (!choice.topic && choice.notes.length === sources.length) {
+        await mapChapters(subjectId);
+        await load();
+        setOpen(ALL);
+      } else {
+        const made = await makeMap(subjectId, choice.notes, choice.topic);
+        setMaps(now => [made, ...(now ?? [])]);
+        setOpen(made.id);
       }
-    });
-  }, [load, remap]);
+      return true;
+    } catch (e) {
+      notify(`Couldn't make the mind map. ${reasonOf(e)}`, 'error');
+      return false;
+    } finally {
+      setMaking(false);
+    }
+  };
+  const maker = useMaker({
+    title: 'Make a mind map', note: 'Everything you tick goes into one map', needsNotes: true,
+    notes: sources.map(s => ({ id: s.id, name: s.filename })),
+    action: choice => (choice.notes.length && existing({ ...choice, topic: choice.topic.trim() }) ? 'Open mind map' : 'Make mind map'),
+    onMake: make,
+  });
 
-  const tree = useMemo(() => (subject ? buildTree(subject) : null), [subject]);
+  if (error && (!subject || !maps)) return <Card><EmptyState pose="oops" title="Couldn't load your mind maps" note={error} action={<Button onClick={load}>Try again</Button>} /></Card>;
+  if (!subject || !maps) return <TilesSkeleton label="Loading mind maps" />;
 
-  // Each new map starts with the chapters open, so the topics show; subtopics open on demand.
-  const [openState, setOpenState] = useState<{ tree: MapNode | null; ids: Set<string> }>({ tree: null, ids: new Set() });
-  const open = useMemo(
-    () => (openState.tree === tree ? openState.ids : new Set(tree ? ['root', ...tree.children.map(c => c.id)] : [])),
-    [openState, tree],
-  );
-  const setOpen = (ids: Iterable<string>) => setOpenState({ tree, ids: new Set(ids) });
-  const toggle = (id: string) => setOpen(open.has(id) ? [...open].filter(o => o !== id) : [...open, id]);
-
-  const shape = useMemo(() => (tree ? layout(tree, open) : null), [tree, open]);
-  const { box, view, dragging, zoomAt, showAll, handlers } = useMapView(shape, tree, selected, () => setSelected(null));
-
-  const choose = (p: Placed) => {
-    if (p.node.kind === 'root') { toggle('root'); return; }
-    setSelected(p.node.id);
-    if (p.node.children.length && !p.open) toggle(p.node.id);
+  const remove = async (map: SavedMap) => {
+    if (!await confirmAction({ title: `Delete "${map.title}"?`, message: 'This mind map will be deleted. Your notes stay.', confirmLabel: 'Delete', danger: true })) return;
+    try {
+      await deleteMap(map.id);
+      setMaps(now => now && now.filter(m => m.id !== map.id));
+    } catch (e) {
+      notify(`Couldn't delete the mind map. ${reasonOf(e)}`, 'error');
+    }
   };
 
-  const download = async () => {
-    if (!svg.current || !shape) return;
-    try { await downloadMap(svg.current, shape, ink.panel, subjectName); } catch { notify("Couldn't save the picture", 'error'); }
-  };
-
-  if (error) return <Card><EmptyState pose="oops" title="Couldn't load the mind map" note={error} action={<Button onClick={load}>Try again</Button>} /></Card>;
-  if (!subject) return <div role="status" aria-label="Loading mind map" className="h-[min(560px,68dvh)] rounded-panel bg-panel" />;
-  if (!subject.has_notes && !subject.has_outline) {
-    return <Card><EmptyState title="No notes yet" note="Upload your lectures and their chapters, topics and subtopics become a map" action={<Button onClick={onUpload}>Upload notes</Button>} /></Card>;
-  }
-  if (!subject.has_outline || !shape) {
+  const shown = open === ALL ? undefined : maps.find(m => m.id === open);
+  if (open === ALL || shown) {
+    const title = shown?.title ?? 'All notes';
     return (
-      <Card>
-        {mapping
-          ? <Working title="Reading your notes" note="Finding the chapters, topics and subtopics takes about half a minute" />
-          : <EmptyState title="No mind map yet" note="Your notes, split into chapters, topics and subtopics" action={<Button onClick={remap}>Make mind map</Button>} />}
-      </Card>
+      <div>
+        <div className="mb-2 flex items-center gap-1">
+          <Button variant="ghost" size="sm" icon={ArrowLeft} className="-ml-3.5 shrink-0" onClick={() => setOpen(null)}>Mind maps</Button>
+          <h2 className="min-w-0 truncate" title={title}>{title}</h2>
+        </div>
+        <MapView key={open} subject={shown ? asSubject(shown, subject) : subject} title={`${subject.name}, ${title}`} mapping={making}
+          onRemake={shown ? undefined : () => { void make({ notes: subject.sources.map(s => s.id), topic: '' }); }} onPractise={onPractise} onSummary={onSummary} />
+      </div>
     );
   }
 
-  const chosen = shape.placed.find(p => p.node.id === selected)?.node;
-  const controls = [
-    { label: 'Open everything', icon: ChevronsUpDown, run: () => tree && setOpen(openable(tree)) },
-    { label: 'Close everything', icon: ChevronsDownUp, run: () => setOpen(['root']) },
-    { label: 'Fit to screen', icon: Maximize2, run: showAll },
-    { label: 'Zoom out', icon: Minus, run: () => zoomAt(1 / 1.2) },
-    { label: 'Zoom in', icon: Plus, run: () => zoomAt(1.2) },
-    { label: 'Download as picture', icon: Download, run: download },
-  ];
+  if (making) return <Card><Working title="Reading your notes" note="Finding the chapters, topics and subtopics takes about half a minute" /></Card>;
+  const none = !hasAll && !maps.length;
+  if (none && !subject.has_notes) return <Card><EmptyState title="No notes yet" note="Upload your lectures, then pick which ones to turn into a mind map" action={<Button onClick={onUpload}>Add notes</Button>} /></Card>;
 
+  const missing = subject.sources.filter(s => !s.in_map).length;
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Legend counts={subject.counts} />
-        {subject.sources.length > 0 && <Sources sources={subject.sources} />}
-        {subject.has_notes && (
-          <Button variant={subject.outline_stale ? 'primary' : 'secondary'} className={cn('max-sm:flex-1', !subject.outline_stale && 'bg-panel')} disabled={mapping} onClick={remap}>
-            {mapping ? 'Updating' : subject.outline_stale ? 'Add new notes' : 'Remake map'}
-          </Button>
-        )}
-      </div>
-
-      <div
-        ref={box}
-        className={cn('relative h-[max(480px,calc(100dvh-15rem))] touch-none select-none overflow-hidden rounded-panel bg-panel', dragging ? 'cursor-grabbing' : 'cursor-grab')}
-        {...handlers}
-      >
-        <Branches svgRef={svg} shape={shape} view={view} ink={ink} label={`Mind map of ${subjectName}`} selected={selected} onChoose={choose} onToggle={toggle} />
-
-        <div className="pointer-events-none absolute inset-3 flex flex-col gap-2 sm:flex-row-reverse sm:items-start sm:justify-between">
-          <div role="toolbar" aria-label="Map tools" className="pointer-events-auto flex w-fit shrink-0 cursor-default rounded-full bg-tube p-1.5 max-sm:mx-auto" onPointerDown={e => e.stopPropagation()}>
-            {controls.map(({ label, icon: Icon, run }) => (
-              <button key={label} type="button" onClick={run} title={label} aria-label={label}
-                className="grid h-11 w-11 place-items-center rounded-full text-soft transition-colors hover:text-white focus-visible:outline-offset-[-3px] focus-visible:outline-white">
-                <Icon className="h-5 w-5" strokeWidth={1.75} />
-              </button>
-            ))}
-          </div>
-          {chosen && chosen.kind !== 'root' ? (
-            <div className="pointer-events-auto max-h-full min-h-0 cursor-default sm:w-[22rem]">
-              <NodePanel key={chosen.id} node={chosen} subject={subject} onClose={() => setSelected(null)} onPractise={onPractise} onSummary={onSummary} />
-            </div>
-          ) : mapping && <p role="status" className="flex h-14 w-fit items-center gap-3 rounded-full bg-tube px-5 text-white max-sm:mx-auto"><Spinner />Reading your notes</p>}
-        </div>
-      </div>
-    </div>
+    <section aria-label="Mind maps" className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <MakeCard icon={Network} title="Mind maps" note="See how the topics in your notes connect" action="Make a mind map" onMake={() => maker.open()} />
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+        {hasAll && <MapRow title="All notes" note={missing ? `${sizeOf(subject.chapters)}. ${plural(missing, 'new note')} not in it yet` : sizeOf(subject.chapters)} onOpen={() => setOpen(ALL)} />}
+        {maps.map(m => <MapRow key={m.id} title={m.title} note={`${sizeOf(m.chapters)}, ${savedAt(m.created_at)}`} onOpen={() => setOpen(m.id)} onDelete={() => { void remove(m); }} />)}
+      </ul>
+      {maker.dialog}
+    </section>
   );
 };

@@ -198,7 +198,7 @@ def test_old_board_notes_become_stickies_on_the_first_board(client, students) ->
         40,
     )
     assert board["version"] == 1
-    # Moved over once, not again; a note Nova adds later shows up in the version check.
+    # Moved over once, not again; a note Ollie adds later shows up in the version check.
     assert client.get(f"/api/workspace/subjects/{sid}/notes", headers=alice).json() == []
     client.post(f"/api/workspace/subjects/{sid}/notes", json=note, headers=alice)
     assert (

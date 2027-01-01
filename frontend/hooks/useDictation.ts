@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../services/apiClient';
 
-// The mic in Nova's message box: records, has the server write it out (it handles accents and
+// The mic in Ollie's message box: records, has the server write it out (it handles accents and
 // Urdu mixed with English), and hands the text back. Nothing is heard until the mic is tapped.
 
 /** starting: waiting for the microphone. writing: the recording is being turned into text. */

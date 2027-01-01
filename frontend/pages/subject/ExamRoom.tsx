@@ -30,27 +30,26 @@ export const ExamRoom: React.FC<{ subject: string; questions: ExamRoomQuestion[]
     }
   };
   return (
-    <main className="fixed inset-0 z-[100] overflow-y-auto bg-ground" aria-label="Timed mock exam">
-      <div className="mx-auto flex min-h-full max-w-[1160px] flex-col px-4 pb-10 pt-4 lg:px-10 lg:pt-8">
-        <header className="mb-8 flex flex-wrap items-center gap-3 lg:mb-14">
+    <main className="ip-alone fixed inset-0 z-[100] overflow-y-auto bg-ground" aria-label="Timed mock exam">
+      <div className="mx-auto flex min-h-full max-w-[880px] flex-col px-4 pb-10 pt-4 lg:px-10 lg:pt-8">
+        <header className="mb-6 flex flex-wrap items-center gap-3 lg:mb-10">
           <p className="mr-auto min-w-0 truncate font-medium max-sm:w-full">{subject}, mock exam</p>
-          <span role="timer" aria-label="Time left" className={cn('mr-auto flex h-12 items-center rounded-full px-6 text-[22px] font-medium tabular-nums sm:mr-0', exam.secondsLeft <= 60 ? 'bg-here text-on' : 'bg-tube text-white')}>
+          <span role="timer" aria-label="Time left" className={cn('mr-auto flex h-[var(--control)] items-center rounded-full text-[20px] font-medium tabular-nums sm:mr-0', exam.secondsLeft <= 60 && 'bg-here px-4 text-on')}>
             {Math.floor(exam.secondsLeft / 60)}:{String(exam.secondsLeft % 60).padStart(2, '0')}
           </span>
-          <Button variant="secondary" className="bg-panel" onClick={leave}>Leave exam</Button>
+          <Button variant="ghost" onClick={leave}>Leave exam</Button>
         </header>
         <StepTube label="Questions" onPick={setIndex} steps={questions.map((q, i) => {
           const answered = exam.answers[q.id] !== undefined;
           return { state: i === index ? 'now' : answered ? 'done' : 'ahead', label: `Question ${i + 1}${answered ? ', answered' : ''}`, content: i + 1 };
         })} />
-        <h1 ref={heading} tabIndex={-1} className="mb-7 mt-7 max-w-[24em] outline-none [overflow-wrap:anywhere] lg:mb-10 lg:mt-10 lg:text-[44px]">{question.question}</h1>
-        <div className="[container-type:inline-size]">
-          <AnswerOptions key={question.id} select options={question.options} chosen={exam.answers[question.id] ?? null} onChoose={i => exam.answer(question.id, i)} />
-        </div>
+        <p className="mt-7 text-muted">Question {index + 1} of {questions.length}</p>
+        <h1 ref={heading} tabIndex={-1} className="mb-6 mt-3 max-w-[32em] text-[22px] leading-[1.3] outline-none [overflow-wrap:anywhere] lg:text-[26px]">{question.question}</h1>
+        <AnswerOptions key={question.id} select options={question.options} chosen={exam.answers[question.id] ?? null} onChoose={i => exam.answer(question.id, i)} />
         <div className="mt-7 flex flex-wrap gap-2">
-          {index > 0 && <Button size="lg" variant="secondary" className="bg-panel max-sm:flex-1" onClick={() => setIndex(index - 1)}>Back</Button>}
-          {!last && <Button size="lg" className="max-sm:flex-1" onClick={() => setIndex(index + 1)}>Next question</Button>}
-          <Button size="lg" variant={last ? 'primary' : 'secondary'} className={cn('ml-auto', last ? 'max-sm:flex-1' : 'bg-panel max-sm:w-full')} onClick={finish}>Finish exam</Button>
+          {index > 0 && <Button variant="ghost" onClick={() => setIndex(index - 1)}>Back</Button>}
+          {!last && <Button className="max-sm:flex-1" onClick={() => setIndex(index + 1)}>Next question</Button>}
+          <Button variant={last ? 'primary' : 'ghost'} className={cn('ml-auto', last && 'max-sm:flex-1')} onClick={finish}>Finish exam</Button>
         </div>
       </div>
     </main>

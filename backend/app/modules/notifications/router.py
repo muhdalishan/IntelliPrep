@@ -1,6 +1,6 @@
 """Reminders and notification settings.
 
-Students create reminders here (from the Reminders screen, Nova or the planner); the scheduler in
+Students create reminders here (from the Reminders screen, Ollie or the planner); the scheduler in
 scheduler.py delivers them when due. In-app reminders appear in /inbox for the open app to show.
 Telegram is linked with a one-time code: the student opens the bot, the n8n workflow passes the
 code back to /telegram/connect, and the server saves their chat id. Browsers that allow push

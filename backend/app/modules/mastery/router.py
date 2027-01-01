@@ -6,10 +6,14 @@
   key topics and each topic's subtopics (one AI call), and files the topics already tested under
   those chapters. The overview says when the notes changed since the last map (`outline_stale`).
   The same map, with the student's level on every topic, is the subject's mind map.
+- GET and POST /mastery/{subject_id}/maps, DELETE /mastery/maps/{map_id}: more mind maps, each made
+  from the notes and the topic the student picks (one AI call each).
 """
 
 import json
+import re
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -23,7 +27,7 @@ from app.core import llm
 from app.core.security import CurrentUser, get_current_user
 from app.core.usage import AIQuota
 from app.db.errors import db_errors
-from app.db.session import Sessions, UserDb, user_session
+from app.db.session import Sessions, UserDb, from_json, user_session
 from app.modules.mastery import engine
 from app.modules.mastery.store import Knowledge, knowledge, knowledge_of, now
 
@@ -241,6 +245,51 @@ def _material(rows) -> str:  # noqa: ANN001 - result rows
     return "\n\n".join(parts)
 
 
+@dataclass
+class _Drawn:
+    chapters: list[_Chapter]
+    subtopics: dict[str, list[str]]
+    assignments: dict[str, str]
+    """The chapter each tested topic belongs to."""
+
+
+async def _draw(chunks, tested: list[str], topic: str | None = None) -> _Drawn:  # noqa: ANN001
+    """Chapters, topics and subtopics of these notes (one AI call)."""
+    only = f"Map only what the notes say about this topic: {topic}\n\n" if topic else ""
+    tested_list = "\n".join(f"- {t}" for t in tested[:80]) or "(none yet)"
+    result = await llm.generate_structured(
+        OUTLINE_INSTRUCTIONS,
+        f"Tested topics:\n{tested_list}\n\n{only}" + llm.as_notes(_material(chunks)),
+        _Outline,
+        max_output_tokens=8000,
+    )
+    outline: list[_Chapter] = []
+    subtopics: dict[str, list[str]] = {}
+    for c in result.chapters:
+        if not c.name.strip() or len(outline) == 12:
+            continue
+        topics: list[str] = []
+        for t in c.topics:
+            name = t.name.strip()[:120]
+            if not name or name.lower() in {x.lower() for x in topics} or len(topics) == 8:
+                continue
+            topics.append(name)
+            subs = list(dict.fromkeys(s.strip()[:120] for s in t.subtopics if s.strip()))[:5]
+            if subs:
+                subtopics.setdefault(name, subs)
+        outline.append(_Chapter(name=c.name.strip()[:120], topics=topics))
+    if not outline:
+        raise llm.AIUnavailable("Couldn't map the chapters from these notes. Try again.")
+    names = {c.name for c in outline}
+    known_topics = {t.lower(): t for t in tested}
+    assignments = {
+        known_topics[a.topic.strip().lower()]: a.chapter.strip()
+        for a in result.assignments
+        if a.topic.strip().lower() in known_topics and a.chapter.strip() in names
+    }
+    return _Drawn(outline, subtopics, assignments)
+
+
 @router.post("/{subject_id}/outline", dependencies=[AIQuota])
 async def build_outline(
     subject_id: UUID,
@@ -282,37 +331,7 @@ async def build_outline(
             detail="Upload notes to this subject first, so its chapters can be read from them.",
         )
     documents = sorted({c.document_id for c in chunks})
-    tested_list = "\n".join(f"- {t}" for t in tested[:80]) or "(none yet)"
-    result = await llm.generate_structured(
-        OUTLINE_INSTRUCTIONS,
-        f"Tested topics:\n{tested_list}\n\n" + llm.as_notes(_material(chunks)),
-        _Outline,
-        max_output_tokens=8000,
-    )
-    outline: list[_Chapter] = []
-    subtopics: dict[str, list[str]] = {}
-    for c in result.chapters:
-        if not c.name.strip() or len(outline) == 12:
-            continue
-        topics: list[str] = []
-        for t in c.topics:
-            name = t.name.strip()[:120]
-            if not name or name.lower() in {x.lower() for x in topics} or len(topics) == 8:
-                continue
-            topics.append(name)
-            subs = list(dict.fromkeys(s.strip()[:120] for s in t.subtopics if s.strip()))[:5]
-            if subs:
-                subtopics.setdefault(name, subs)
-        outline.append(_Chapter(name=c.name.strip()[:120], topics=topics))
-    if not outline:
-        raise llm.AIUnavailable("Couldn't map the chapters from these notes. Try again.")
-    names = {c.name for c in outline}
-    known_topics = {t.lower(): t for t in tested}
-    assignments = {
-        known_topics[a.topic.strip().lower()]: a.chapter.strip()
-        for a in result.assignments
-        if a.topic.strip().lower() in known_topics and a.chapter.strip() in names
-    }
+    drawn = await _draw(chunks, list(tested))
     async with user_session(sessions, user) as db:
         with db_errors():
             await db.execute(
@@ -325,21 +344,149 @@ async def build_outline(
                 ),
                 {
                     "sid": subject_id,
-                    "chapters": json.dumps([c.model_dump() for c in outline]),
-                    "subtopics": json.dumps(subtopics),
+                    "chapters": json.dumps([c.model_dump() for c in drawn.chapters]),
+                    "subtopics": json.dumps(drawn.subtopics),
                     "docs": documents,
                 },
             )
-            if assignments:
+            if drawn.assignments:
                 await db.execute(
                     text(
                         "insert into topic_chapters (subject_id, topic, chapter) "
                         "values (:sid, :topic, :chapter) on conflict (user_id, subject_id, topic) "
                         "do update set chapter = excluded.chapter"
                     ),
-                    [{"sid": subject_id, "topic": t, "chapter": c} for t, c in assignments.items()],
+                    [
+                        {"sid": subject_id, "topic": t, "chapter": c}
+                        for t, c in drawn.assignments.items()
+                    ],
                 )
-    return OutlineOut(chapters=outline)
+    return OutlineOut(chapters=drawn.chapters)
+
+
+MOST_MAPS = 30
+
+
+class NewMap(BaseModel):
+    document_ids: list[UUID] = Field(min_length=1, max_length=100)
+    topic: str | None = Field(default=None, max_length=200)
+
+
+class MindMap(BaseModel):
+    id: UUID
+    title: str
+    topic: str | None
+    chapters: list[_MapChapter]
+    document_ids: list[UUID]
+    created_at: datetime
+
+
+_MAP_COLUMNS = "id, title, topic, chapters, subtopics, document_ids, created_at"
+
+
+def _map_out(row) -> MindMap:  # noqa: ANN001 - a result row
+    subtopics = from_json(row.subtopics)
+    return MindMap(
+        id=row.id,
+        title=row.title,
+        topic=row.topic,
+        chapters=[
+            _MapChapter(
+                name=c["name"],
+                topics=[_MapTopic(name=t, subtopics=subtopics.get(t, [])) for t in c["topics"]],
+            )
+            for c in from_json(row.chapters)
+        ],
+        document_ids=row.document_ids,
+        created_at=row.created_at,
+    )
+
+
+@router.get("/{subject_id}/maps")
+async def list_maps(subject_id: UUID, db: UserDb) -> list[MindMap]:
+    rows = await db.execute(
+        text(
+            f"select {_MAP_COLUMNS} from mind_maps "  # noqa: S608 - fixed text
+            "where subject_id = :sid order by created_at desc"
+        ),
+        {"sid": subject_id},
+    )
+    return [_map_out(row) for row in rows]
+
+
+def _about(chunks, topic: str):  # noqa: ANN001, ANN202 - result rows
+    """The pages that mention the topic, or all of them when its words are never used."""
+    words = [w for w in re.findall(r"\w+", topic.lower()) if len(w) > 2]
+    return [c for c in chunks if any(w in c.content.lower() for w in words)] or chunks
+
+
+@router.post("/{subject_id}/maps", dependencies=[AIQuota], status_code=status.HTTP_201_CREATED)
+async def make_map(
+    subject_id: UUID,
+    body: NewMap,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    sessions: Sessions,
+) -> MindMap:
+    topic = (body.topic or "").strip() or None
+    async with user_session(sessions, user) as db:
+        made = await db.scalar(
+            text("select count(*) from mind_maps where subject_id = :sid"), {"sid": subject_id}
+        )
+        if made >= MOST_MAPS:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"A subject can keep {MOST_MAPS} mind maps. Delete one first.",
+            )
+        chunks = (
+            await db.execute(
+                text(
+                    "select c.document_id, d.filename, c.page_start, c.content "
+                    "from document_chunks c join documents d on d.id = c.document_id "
+                    "where c.subject_id = :sid and d.status = 'completed' "
+                    "and d.id = any(cast(:docs as uuid[])) order by d.created_at, c.chunk_index"
+                ),
+                {"sid": subject_id, "docs": body.document_ids},
+            )
+        ).all()
+    if not chunks:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Pick at least one note that has finished being read.",
+        )
+    names = list(dict.fromkeys(c.filename for c in chunks))
+    more = f" and {len(names) - 1} more" if len(names) > 1 else ""
+    title = topic or f"{names[0][: 200 - len(more)]}{more}"
+    drawn = await _draw(_about(chunks, topic) if topic else chunks, [], topic)
+    async with user_session(sessions, user) as db:
+        with db_errors():
+            row = (
+                await db.execute(
+                    text(
+                        "insert into mind_maps "  # noqa: S608 - fixed text
+                        "(subject_id, title, topic, chapters, subtopics, document_ids) values "
+                        "(:sid, :title, :topic, cast(:chapters as jsonb), "
+                        f"cast(:subtopics as jsonb), :docs) returning {_MAP_COLUMNS}"
+                    ),
+                    {
+                        "sid": subject_id,
+                        "title": title,
+                        "topic": topic,
+                        "chapters": json.dumps([c.model_dump() for c in drawn.chapters]),
+                        "subtopics": json.dumps(drawn.subtopics),
+                        "docs": sorted({c.document_id for c in chunks}),
+                    },
+                )
+            ).one()
+    return _map_out(row)
+
+
+@router.delete("/maps/{map_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_map(map_id: UUID, db: UserDb) -> None:
+    gone = await db.execute(
+        text("delete from mind_maps where id = :id returning 1"), {"id": map_id}
+    )
+    if gone.first() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mind map not found.")
 
 
 class Focus(BaseModel):

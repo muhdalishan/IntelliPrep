@@ -1,5 +1,5 @@
 // One subject with everything in it. SUBJECT picks the case: full (default), new (no notes yet),
-// unmapped (notes but no topics), slow (AI answers never arrive), aifail (AI is down), long.
+// unmapped (notes but no topics), stale (a note newer than the topics), slow (AI answers never arrive), aifail (AI is down), long.
 const dashboard = require('./dashboard.cjs');
 const { at } = require('./base.cjs');
 const mode = process.env.SUBJECT || 'full';
@@ -21,6 +21,8 @@ let quizzes = bare ? [] : [
   { id: 'qz1', title: 'Deadlocks', question_count: 5, created_at: at(-1), attempts: 2, best_score: 4, last_score: 3 },
   { id: 'qz2', title: 'Round robin and priority scheduling', question_count: 5, created_at: at(-3), attempts: 1, best_score: 5, last_score: 5 },
   { id: 'qz3', title: 'Lecture 5-6 Scheduling.pdf', question_count: 5, created_at: at(-6), attempts: 0, best_score: null, last_score: null },
+  { id: 'qz4', title: 'Mock exam: Operating Systems', question_count: 10, created_at: at(-2), attempts: 1, best_score: 7, last_score: 7 },
+  { id: 'qz5', title: 'Mock exam: Deadlocks and semaphores', question_count: 5, created_at: at(-5), attempts: 0, best_score: null, last_score: null },
 ];
 let weak = bare ? [] : [
   { id: 'w1', subject_id: OS, topic: 'Deadlocks', origin: 'quiz', note: 'Go back over the four conditions, and which one resource ordering breaks', misses: 4, last_missed_at: at(-1) },
@@ -55,8 +57,12 @@ const summaries = bare ? [] : [
 ];
 let tasks = bare ? [] : [['Redo the 2023 deadlock question', 'todo'], ['Read chapter 7 on paging', 'todo'], ["Banker's algorithm by hand", 'learning'], ['Semaphore exercises', 'practiced'], ['Process states', 'mastered']].map(([title, status], i) => ({ id: `t${i}`, subject_id: OS, title, status, created_by: 'u-ali' }));
 
+// stale: a note was added after the topics were read.
+let stale = mode === 'stale';
+let maps = [{ id: 'm1', title: 'Deadlocks', topic: 'Deadlocks', document_ids: ['d3'], created_at: at(-2), chapters: [{ name: 'Deadlock basics', topics: [{ name: 'Deadlocks', subtopics: ['Four conditions', 'Circular wait'] }, { name: 'Resource graphs', subtopics: [] }] }, { name: 'Handling deadlocks', topics: [{ name: "Banker's algorithm", subtopics: ['Safe state'] }, { name: 'Recovery', subtopics: [] }] }] }];
 const routes = { ...dashboard.routes };
 const masteryOf = routes['GET /mastery/overview'];
+if (mode === 'stale') routes['GET /mastery/overview'] = async request => ({ subjects: (await masteryOf(request)).subjects.map(m => (m.subject_id === OS && stale ? { ...m, outline_stale: true, sources: m.sources.map((s, i) => ({ ...s, in_map: i === 0 })) } : m)) });
 if (bare) routes['GET /mastery/overview'] = async request => ({ subjects: (await masteryOf(request)).subjects.map(m => ({ ...m, readiness: 0, chapters: [], pathway: [], sources: [], has_notes: mode === 'unmapped', has_outline: false })) });
 
 module.exports = {
@@ -64,6 +70,10 @@ module.exports = {
   routes: {
     ...routes,
     'PATCH /workspace/subjects/*': ({ params, body }) => ({ id: params[0], ...body }),
+    'GET /mastery/*/maps': () => maps,
+    'POST /mastery/*/maps': ({ body }) => { const made = { ...maps[0], id: `m${maps.length + 1}`, title: body.topic ?? 'Deadlocks handout.pdf', topic: body.topic, document_ids: body.document_ids, created_at: at(0) }; maps = [made, ...maps]; return made; },
+    'DELETE /mastery/maps/*': ({ params }) => { maps = maps.filter(m => m.id !== params[0]); return null; },
+    'POST /mastery/*/outline': () => { stale = false; return new Promise(done => setTimeout(() => done({ chapters: [] }), 900)); },
     'GET /groups': [{ id: 'g1', name: 'CS finals', role: 'member', members: [] }],
     'GET /documents': documents,
     'POST /documents': documents[0] ?? null,
@@ -78,12 +88,15 @@ module.exports = {
     'POST /flashcards/generate': () => ai({ cards: CARDS.map(([front, back]) => ({ front, back })) }),
     'GET /quiz/quizzes': () => quizzes,
     'GET /quiz/quizzes/*': quiz,
-    'POST /quiz/quizzes': ({ body }) => ai({ ...quiz, title: body.title }),
+    'POST /quiz/quizzes': ({ body }) => { const id = `made${quizzes.length}`; quizzes = [{ id, title: body.title, question_count: body.count, created_at: new Date().toISOString(), attempts: 0, best_score: null, last_score: null }, ...quizzes]; return ai({ ...quiz, id, title: body.title }); },
     'DELETE /quiz/quizzes/*': ({ params }) => { quizzes = quizzes.filter(q => q.id !== params[0]); return null; },
     'POST /quiz/quizzes/*/attempts': ({ body }) => {
       const results = QUESTIONS.map(q => { const chosen_index = body.answers.find(a => a.question_id === q.id)?.chosen_index ?? null; return { question_id: q.id, chosen_index, correct_index: q.correct_index, is_correct: chosen_index === q.correct_index, explanation: q.explanation, topic: q.topic }; });
       return { score: results.filter(r => r.is_correct).length, total: results.length, results, new_weak_topics: ["Banker's algorithm"], fixed_topics: [] };
     },
+    'POST /adaptive-exam/next': ({ body }) => { const q = QUESTIONS[body.history.length % QUESTIONS.length]; return ai({ level: 'medium', focus_topic: null, token: q.id, question: { question: q.question, options: q.options, topic: q.topic } }); },
+    'POST /adaptive-exam/answer': ({ body }) => { const q = QUESTIONS.find(x => x.id === body.token); return { correct: body.chosen_index === q.correct_index, correct_index: q.correct_index, explanation: q.explanation, topic: q.topic, level: 'medium', fixed: false }; },
+    'POST /adaptive-exam/summary': ({ body }) => ({ score: body.history.filter(h => h.correct).length, total: body.history.length, final_level: 'medium', highest_level: 'hard', topics: [{ topic: 'Deadlocks', correct: 1, total: 2 }] }),
     'POST /quiz/generate': () => ai({ questions: QUESTIONS }),
     'GET /quiz/weak-topics': () => weak,
     'POST /quiz/weak-topics': ({ body }) => { const made = { id: `w${weak.length + 1}`, misses: 1, last_missed_at: at(0), ...body }; weak = [made, ...weak]; return made; },

@@ -1,39 +1,23 @@
 import React from 'react';
-import { Card } from '../../components/UIComponents';
-
-export type SectionId = 'profile' | 'goal' | 'appearance' | 'nova' | 'notifications' | 'calendar' | 'account';
-
-export const SECTIONS: { id: SectionId; label: string }[] = [
-  { id: 'profile', label: 'Profile' },
-  { id: 'goal', label: 'Study goal' },
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'nova', label: 'Nova' },
-  { id: 'notifications', label: 'Notifications' },
-  { id: 'calendar', label: 'Calendar' },
-  { id: 'account', label: 'Account and data' },
-];
-
-/** For a Card that holds only Rows, which bring their own spacing. */
-export const ROWS = 'py-2 lg:py-3';
-
-/** For a Row whose control is a field: on phones the field takes the full width under its text. */
-export const FIELD_ROW = 'max-sm:[&>div:last-child]:w-full';
-
-/** For a Row whose control is small enough to stay beside the text on phones. */
-export const SIDE_ROW = 'max-sm:flex-nowrap max-sm:gap-x-4';
+import { Card, cn } from '../../components/UIComponents';
 
 export const problem = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
-/** One group of settings: its name and what it's for on the left, the controls in a panel on the right. */
-export const SettingsSection: React.FC<{ id: SectionId; note: string; className?: string; children: React.ReactNode }> = ({ id, note, className, children }) => {
-  const heading = `settings-${id}-title`;
-  return (
-    <section id={`settings-${id}`} aria-labelledby={heading} className="grid scroll-mt-[88px] grid-cols-[minmax(0,1fr)] gap-4 pt-10 xl:grid-cols-[240px_minmax(0,1fr)] xl:gap-12">
-      <div className="px-5 lg:px-8 xl:px-0 xl:pt-4">
-        <h2 id={heading}>{SECTIONS.find(section => section.id === id)?.label}</h2>
-        <p className="mt-1 text-pretty text-muted xl:mt-2">{note}</p>
-      </div>
-      <Card className={className}>{children}</Card>
-    </section>
-  );
-};
+/** A short group of settings: a quiet name over one panel of rows. */
+export const SettingsGroup: React.FC<{ id: string; title: string; children: React.ReactNode }> = ({ id, title, children }) => (
+  <section id={id} aria-labelledby={`${id}-title`} className="mt-5 scroll-mt-6 first-of-type:mt-0">
+    <h2 id={`${id}-title`} className="mb-1.5 px-5 text-[15px] font-normal tracking-normal text-muted">{title}</h2>
+    <Card className="divide-y divide-line py-1 lg:px-5 lg:py-1">{children}</Card>
+  </section>
+);
+
+/** One setting: its name on the left, its control on the right. `field` ties the name to an input. */
+export const SettingRow: React.FC<{ id?: string; title: string; note?: string; field?: string; children?: React.ReactNode }> = ({ id, title, note, field, children }) => (
+  <div id={id} className="flex min-h-12 scroll-mt-6 flex-wrap items-center justify-between gap-x-5 gap-y-2 py-1">
+    <div className="min-w-0 flex-1 basis-28 leading-snug">
+      {field ? <label htmlFor={field}>{title}</label> : <p>{title}</p>}
+      {note && <p className="mt-0.5 text-[15px] text-muted">{note}</p>}
+    </div>
+    {children && <div className="flex min-w-0 max-w-full items-center gap-2">{children}</div>}
+  </div>
+);

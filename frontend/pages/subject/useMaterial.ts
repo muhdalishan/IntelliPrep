@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { confirmAction, notify } from '../../components/Feedback';
 import { usePersistentState } from '../../hooks/usePersistentState';
-import { deleteDocument, documentText, isIndexable, isRecording, listDocuments, readStudyFile, StoredDocument, uploadDocument } from '../../services/documentService';
+import { deleteDocument, documentText, isIndexable, isPicture, isRecording, lastDocuments, listDocuments, readStudyFile, StoredDocument, uploadDocument } from '../../services/documentService';
+import { prepareImage } from '../../services/multimodalService';
+
+/** What the server takes in one request, less a little for the names of the notes. */
+const MOST_TEXT = 58_000;
 
 export interface StudyFile { name: string; content: string; date: string }
 /** What to make something from: some notes by name, a topic, or both. */
@@ -20,13 +24,15 @@ export const useMaterial = (subjectId: string, subjectName: string, onAccount: b
 
   // Notes added on another device are on the account but not in this browser: they can be picked
   // too, and their text is fetched when they are.
-  const [documents, setDocuments] = useState<StoredDocument[]>([]);
+  const [documents, setDocuments] = useState<StoredDocument[]>(() => (onAccount && lastDocuments(subjectId)) || []);
+  const [listed, setListed] = useState(false);
   const account = documents.filter(d => d.status === 'completed');
   const [fetched, setFetched] = useState<Record<string, string>>({});
   useEffect(() => {
     if (!onAccount) return;
     let live = true;
-    listDocuments(subjectId).then(docs => { if (live) setDocuments(docs); }).catch(() => { /* this browser's notes still work */ });
+    listDocuments(subjectId).then(docs => { if (live) setDocuments(docs); }).catch(() => { /* this browser's notes still work */ })
+      .finally(() => { if (live) setListed(true); });
     return () => { live = false; };
   }, [subjectId, onAccount, documentsVersion]);
   // Keep checking while a note is still being read.
@@ -56,16 +62,22 @@ export const useMaterial = (subjectId: string, subjectName: string, onAccount: b
     setFiles(all => [{ name: file.name, content, date: new Date().toLocaleDateString('en-GB') }, ...all.filter(f => f.name !== file.name)]);
 
   /** Reads a file into the subject. PDFs, decks and recordings are read by the server. */
-  const addFile = async (file: File): Promise<boolean> => {
+  const addFile = async (chosen: File): Promise<boolean> => {
+    let file = chosen;
     setUploading(true);
     if (isRecording(file)) notify(`Transcribing ${file.name}, this can take a minute`, 'info');
     try {
-      // A recording in an account subject is transcribed once, by the upload itself.
-      if (onAccount && isRecording(file)) {
+      const picture = isPicture(file);
+      if (picture) {
+        notify(`Reading ${file.name}`, 'info');
+        file = new File([(await prepareImage(file)).blob], file.name, { type: 'image/jpeg' });
+      }
+      // A recording or picture in an account subject is read once, by the upload itself.
+      if (onAccount && (picture || isRecording(file))) {
         const saved = await uploadDocument(subjectId, file);
         keep(file, saved.transcript || '');
         setDocumentsVersion(v => v + 1);
-        notify(`${file.name} transcribed and added`, 'success');
+        notify(picture ? `${file.name} added` : `${file.name} transcribed and added`, 'success');
         return true;
       }
       const { content, note } = await readStudyFile(file);
@@ -116,6 +128,17 @@ export const useMaterial = (subjectId: string, subjectName: string, onAccount: b
   const choice: Choice = { picked, topic };
   const source = sourceOf(choice);
 
+  /** The text of these notes joined, each cut to an equal share when they are too long together. */
+  const textFor = async (names: string[]): Promise<string> => {
+    const texts = await Promise.all(names.map(async name => {
+      const doc = account.find(d => d.filename === name);
+      return textOf(name) ?? (doc ? documentText(doc.id) : '');
+    }));
+    const share = Math.floor(MOST_TEXT / Math.max(1, names.length));
+    const fits = texts.reduce((sum, text) => sum + text.length, 0) <= MOST_TEXT;
+    return texts.map((text, i) => `${names.length > 1 ? `# ${names[i]}\n` : ''}${fits ? text : text.slice(0, share)}`).join('\n\n');
+  };
+
   /** The stored documents behind the picked notes: all of them, or null. */
   const documentIds = async (names: string[] = picked): Promise<string[] | null> => {
     if (!onAccount || !names.length) return null;
@@ -133,7 +156,10 @@ export const useMaterial = (subjectId: string, subjectName: string, onAccount: b
   };
 
   return {
-    files, documents, stored, picked, topic, uploading, documentsVersion, choices, choice, source, sourceOf, addFile, removeNote, togglePicked, documentIds, titleFor,
+    files, documents, stored,
+    /** Every note there is to pick is known, including ones added on another device. */
+    listed: !onAccount || listed,
+    picked, topic, uploading, documentsVersion, choices, choice, source, sourceOf, addFile, removeNote, togglePicked, documentIds, textFor, titleFor,
     /** The names of stored documents, for the ones that can still be picked. */
     namesOf: (ids: string[]) => account.filter(d => ids.includes(d.id)).map(d => d.filename),
     pick: (name: string) => setPicked(all => (all.includes(name) ? all : [...all, name])),

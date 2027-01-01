@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { Button } from '../../components/UIComponents';
-import { STUDY_FILE_ACCEPT } from '../../services/documentService';
+import { STUDY_FILE_ACCEPT, withOwnName } from '../../services/documentService';
 
 interface Picks { onFile: (file: File) => void; uploading: boolean }
 
@@ -9,11 +9,11 @@ const useFilePicker = (onFile: (file: File) => void) => {
   return {
     choose: () => input.current?.click(),
     field: <input ref={input} type="file" accept={STUDY_FILE_ACCEPT} className="hidden" aria-label="Study file"
-      onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onFile(file); }} />,
+      onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onFile(withOwnName(file)); }} />,
   };
 };
 
-/** A button that opens the file picker for notes, slides and recordings. */
+/** A button that opens the file picker for notes, slides, pictures and recordings. */
 export const FileButton: React.FC<Omit<React.ComponentProps<typeof Button>, 'onClick' | 'isLoading'> & Picks> = ({ onFile, uploading, children, ...props }) => {
   const { choose, field } = useFilePicker(onFile);
   return <><Button {...props} isLoading={uploading} onClick={choose}>{uploading ? 'Reading file' : children}</Button>{field}</>;
@@ -25,7 +25,7 @@ export const FileTile: React.FC<Picks & { className?: string; children: React.Re
   return (
     <>
       <button type="button" disabled={uploading} onClick={choose} className={className}
-        onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const file = e.dataTransfer.files[0]; if (file && !uploading) onFile(file); }}>{children}</button>
+        onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const file = e.dataTransfer.files[0]; if (file && !uploading) onFile(withOwnName(file)); }}>{children}</button>
       {field}
     </>
   );

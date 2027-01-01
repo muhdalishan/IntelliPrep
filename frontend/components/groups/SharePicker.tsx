@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button, EmptyState, Field, Input, Modal, Spinner, TabBar, Textarea } from '../UIComponents';
+import { RowsSkeleton } from '../Skeleton';
+import { Button, EmptyState, Field, Input, Modal, TabBar, Textarea } from '../UIComponents';
 import { listShareables, ResourceKind, Shareable } from '../../services/groupService';
 import { RESOURCE } from '../GroupResources';
 import { messageOf, shortDate } from './parts';
@@ -47,7 +48,7 @@ export const SharePicker: React.FC<{ groupId: string; groupName: string; onShare
       <Button variant="secondary" onClick={() => setChosen(null)}>Back</Button>
       <Button isLoading={busy} onClick={share}>Share</Button>
     </>}>
-      <div className="mb-6 rounded-card bg-field px-5 py-4"><Item item={chosen} /></div>
+      <div className="mb-6 rounded-card bg-wash px-4 py-3"><Item item={chosen} /></div>
       <Field label="Note for the group" hint="The group gets a copy. Changing or deleting yours later won't change theirs">
         <Textarea autoFocus value={comment} onChange={e => setComment(e.target.value)} maxLength={2000} rows={3} placeholder="Optional" className="resize-none" />
       </Field>
@@ -57,7 +58,7 @@ export const SharePicker: React.FC<{ groupId: string; groupName: string; onShare
   return (
     <Modal title="Share from your subjects" wide onClose={onClose}>
       {problem ? <EmptyState pose="oops" title="Your material didn't load" note={problem} />
-        : !items ? <p role="status" className="flex min-h-64 items-center justify-center gap-3 text-muted"><Spinner />Loading your material</p>
+        : !items ? <RowsSkeleton label="Loading your material" rows={5} className="min-h-[420px]" />
         : !items.length ? <EmptyState pose="reading" title="Nothing to share yet" note="Upload notes, or make a quiz, flashcards or a summary in a subject saved to your account" />
         : (
           <div className="min-h-[420px] pb-4 pt-1">
@@ -67,7 +68,7 @@ export const SharePicker: React.FC<{ groupId: string; groupName: string; onShare
             <ul>
               {shown.map(item => (
                 <li key={`${item.kind}-${item.id}`} className="border-t border-line py-1 first:border-0">
-                  <button type="button" onClick={() => setChosen(item)} className="-mx-3 w-[calc(100%+24px)] rounded-card px-3 py-3 text-left transition-colors hover:bg-field"><Item item={item} /></button>
+                  <button type="button" onClick={() => setChosen(item)} className="-mx-3 w-[calc(100%+24px)] rounded-card px-3 py-2.5 text-left transition-colors hover:bg-wash"><Item item={item} /></button>
                 </li>
               ))}
             </ul>

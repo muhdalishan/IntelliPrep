@@ -1,4 +1,5 @@
 import { apiFetch } from "./apiClient";
+import { rememberedBy } from "./remembered";
 
 export type MasteryStatus = "strong" | "good" | "shaky" | "weak" | "untested";
 
@@ -65,10 +66,32 @@ export interface SubjectMastery {
 }
 
 /** Everything the app knows about the student: every account subject, or one. */
-export const getMastery = (subjectId?: string) =>
+const mastery = rememberedBy((subjectId: string) =>
   apiFetch<{ subjects: SubjectMastery[] }>(
     `/mastery/overview${subjectId ? `?subject_id=${encodeURIComponent(subjectId)}` : ""}`,
-  );
+  ), { key: "mastery", freshMs: 2_000 });
+export const getMastery = mastery.ask;
+export const lastMastery = mastery.last;
+
+/** A mind map made from notes or a topic the student picked. */
+export interface SavedMap {
+  id: string;
+  title: string;
+  topic: string | null;
+  chapters: { name: string; topics: { name: string; subtopics: string[] }[] }[];
+  document_ids: string[];
+  created_at: string;
+}
+
+const maps = rememberedBy((subjectId: string) => apiFetch<SavedMap[]>(`/mastery/${subjectId}/maps`), { key: "maps" });
+export const listMaps = maps.ask;
+export const lastMaps = maps.last;
+
+/** One AI call. */
+export const makeMap = (subjectId: string, documentIds: string[], topic: string) =>
+  apiFetch<SavedMap>(`/mastery/${subjectId}/maps`, { method: "POST", body: JSON.stringify({ document_ids: documentIds, topic: topic || null }) });
+
+export const deleteMap = (id: string) => apiFetch<void>(`/mastery/maps/${id}`, { method: "DELETE" });
 
 /** Reads the subject's notes and maps its chapters, topics and subtopics (one AI call). */
 export const mapChapters = (subjectId: string) =>

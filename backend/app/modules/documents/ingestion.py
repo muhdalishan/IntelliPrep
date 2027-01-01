@@ -18,6 +18,7 @@ from app.core import files, llm, media, ocr
 from app.core.pdf import PdfError, extract_pdf
 from app.core.slides import SlidesError, extract_slides
 from app.core.usage import DatabaseUsageStore, metered
+from app.core.word import WordError, extract_docx, is_docx
 from app.db.session import service_session
 from app.modules.documents.chunking import chunk_pages
 
@@ -45,6 +46,12 @@ async def _pages(
         except SlidesError as exc:
             raise _Unreadable(str(exc)) from exc
         return slides, [n for n, slide in enumerate(slides, start=1) if not slide]
+    if kind == "image":
+        try:
+            seen = transcript or await ocr.read_picture(data)
+        except ocr.PictureError as exc:
+            raise _Unreadable(str(exc)) from exc
+        return [seen], []
     if kind == "audio":
         said = transcript or await llm.transcribe_lecture(
             data, media.audio_type(data, filename) or "audio/mpeg"
@@ -52,6 +59,12 @@ async def _pages(
         if not said:
             raise _Unreadable("No speech could be heard in this recording.")
         return [said], []
+    if kind != "pdf" and is_docx(data):
+        try:
+            written = await run_in_threadpool(extract_docx, data)
+        except WordError as exc:
+            raise _Unreadable(str(exc)) from exc
+        return written, [n for n, page in enumerate(written, start=1) if not page]
     if kind != "pdf":
         return [data.decode("utf-8", errors="replace")], []
     try:
@@ -148,8 +161,8 @@ async def _process(factory: async_sessionmaker[AsyncSession], document_id: UUID)
 async def process_document(
     factory: async_sessionmaker[AsyncSession], document_id: UUID, user_id: str
 ) -> None:
-    """The job, with its AI tokens counted toward the student's daily budget."""
-    async with metered(DatabaseUsageStore(factory), user_id):
+    """The job, with its AI cost counted toward the student's daily budget."""
+    async with metered(DatabaseUsageStore(factory), user_id, "documents"):
         await _process(factory, document_id)
 
 

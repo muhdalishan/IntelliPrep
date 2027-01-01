@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { OwlPose } from '../components/Owl';
 
-// The owl stands at the bottom right of every signed-in page and opens Nova. A page can give it one
+// The owl stands at the bottom right of every signed-in page and opens Ollie. A page can give it one
 // short thing to say, with a button: the student's next step.
 
 export interface OwlSays {

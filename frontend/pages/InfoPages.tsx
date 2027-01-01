@@ -12,9 +12,9 @@ const PAGES = [{ to: '/about', label: 'About' }, { to: '/privacy', label: 'Priva
 
 const Frame: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="ip-page flex min-h-dvh flex-col bg-ground">
-    <header className={cn(WIDTH, 'flex h-20 shrink-0 items-center justify-between gap-4 lg:h-[104px]')}>
+    <header className={cn(WIDTH, 'flex h-16 shrink-0 items-center justify-between gap-4 lg:h-20')}>
       <Link to="/" className="rounded-item" aria-label="IntelliPrep home"><Logo /></Link>
-      <Link to="/" className="-mr-4 inline-flex h-12 items-center rounded-full px-4 font-medium hover:bg-field">Home</Link>
+      <Link to="/" className="-mr-4 inline-flex h-[var(--control)] items-center rounded-full px-4 font-medium hover:bg-wash">Home</Link>
     </header>
     {children}
     <footer className={cn(WIDTH, 'pb-8 lg:pb-10')}>
@@ -29,11 +29,11 @@ const Frame: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 const InfoPage: React.FC<{ title: string; intro: string; updated?: string; children: React.ReactNode }> = ({ title, intro, updated, children }) => (
   <Frame>
-    <main className={cn(WIDTH, 'flex-1 pb-20 pt-8 lg:pb-28 lg:pt-12')}>
-      <h1 className="text-[44px] leading-none tracking-[-.025em] lg:text-[72px]">{title}</h1>
-      <p className="mt-6 max-w-[34em] text-[19px] leading-[1.45] lg:text-[21px]">{intro}</p>
+    <main className={cn(WIDTH, 'flex-1 pb-16 pt-6 lg:pb-20 lg:pt-10')}>
+      <h1 className="text-[32px] leading-[1.1] lg:text-[44px]">{title}</h1>
+      <p className="mt-4 max-w-[36em] text-[18px]">{intro}</p>
       {updated && <p className="mt-3 text-muted">Last updated {updated}</p>}
-      <div className="mt-14 space-y-12 lg:mt-20 lg:space-y-16">{children}</div>
+      <div className="mt-12 space-y-10 lg:mt-14 lg:space-y-12">{children}</div>
     </main>
   </Frame>
 );
@@ -42,7 +42,7 @@ const InfoPage: React.FC<{ title: string; intro: string; updated?: string; child
 const Part: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-12">
     <h2 className="max-w-[12em]">{title}</h2>
-    <div className="max-w-[38em] space-y-4 text-[18px] leading-[1.6] [&_ul]:space-y-3">{children}</div>
+    <div className="max-w-[38em] space-y-4 leading-[1.6] [&_ul]:space-y-3">{children}</div>
   </section>
 );
 
@@ -60,7 +60,7 @@ export const About: React.FC = () => (
   <InfoPage title="About IntelliPrep" intro="IntelliPrep helps university students prepare for exams from their own material. Summaries, flashcards, quizzes and likely exam topics are all made from the notes and past papers a student uploads.">
     <Part title="Why we built it">
       <p>In a survey of 30 UCP students, most were putting in the hours without feeling sure they'd remember what they read.</p>
-      <Figures className="!mt-6 text-[17px] leading-[1.45] lg:justify-start lg:gap-10 lg:[&_dt]:max-w-[11em]" items={[
+      <Figures className="!mt-5 [&_dt]:max-w-[14em]" items={[
         { value: '87%', label: 'spend three or more hours re-reading notes' },
         { value: '91%', label: 'wanted quizzes made from their own notes' },
       ]} />
@@ -73,7 +73,7 @@ export const About: React.FC = () => (
         {TEAM.map(({ name, work }) => (
           <div key={name} className="border-t border-line py-4 first:border-0">
             <dt className="font-medium">{name}</dt>
-            <dd className="text-[17px] text-muted">{work}</dd>
+            <dd className="text-muted">{work}</dd>
           </div>
         ))}
       </dl>
@@ -95,14 +95,14 @@ export const Privacy: React.FC = () => (
       <p>API keys stay on our server. Your browser never talks to the AI provider directly.</p>
     </Part>
     <Part title="Voice">
-      <p>Nova's microphone is off until you tap it. What you say is recorded and sent to our server, which has our AI provider write it out as text. That text is then sent as your message. We don't keep the recording.</p>
+      <p>Ollie's microphone is off until you tap it. What you say is recorded and sent to our server, which has our AI provider write it out as text. That text is then sent as your message. We don't keep the recording.</p>
     </Part>
     <Part title="Who can see your data">
       <p>Only you, unless you share a subject with a study group. Group members can then see that subject's documents, planner and board. Your flashcards, reminders and other subjects stay private.</p>
     </Part>
     <Part title="Your choices">
       <Points items={[
-        <>Delete your account and everything in it from <Link to="/settings" className={LINK}>Settings</Link>.</>,
+        <>Delete your account and everything in it from <Link to="/profile" className={LINK}>your profile</Link>.</>,
         'Clear everything saved in this browser from Settings.',
         "Exporting your data isn't available yet.",
       ]} />
@@ -138,12 +138,12 @@ export const NotFound: React.FC = () => {
   return (
     <Frame>
       <main className={cn(WIDTH, 'flex flex-1 flex-col items-center justify-center pb-24 pt-8 text-center')}>
-        <Owl pose="oops" className="mb-8 h-44 lg:h-56" />
-        <h1 className="text-[40px] leading-none tracking-[-.025em] lg:text-[56px]">Page not found</h1>
-        <p className="mt-4 text-[19px] text-muted">It doesn't exist or has moved</p>
+        <Owl pose="oops" className="mb-6 h-36 lg:h-44" />
+        <h1 className="text-[28px] lg:text-[36px]">Page not found</h1>
+        <p className="mt-2 text-muted">It doesn't exist or has moved</p>
         <div className="mt-8 flex flex-wrap justify-center gap-2">
           {signedIn && <Link to="/dashboard" className={cn(PILL, 'bg-btn text-btntext hover:opacity-90')}>Go to your dashboard</Link>}
-          <Link to="/" className={cn(PILL, signedIn ? 'bg-line hover:bg-field' : 'bg-btn text-btntext hover:opacity-90')}>Home page</Link>
+          <Link to="/" className={cn(PILL, signedIn ? 'bg-wash hover:bg-hollow/25' : 'bg-btn text-btntext hover:opacity-90')}>Home page</Link>
         </div>
       </main>
     </Frame>

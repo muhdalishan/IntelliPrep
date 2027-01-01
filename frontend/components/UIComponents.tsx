@@ -5,8 +5,9 @@ import { clsx, type ClassValue } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
 import { Owl, OwlPose } from './Owl';
 
-// The shared parts every screen is built from. Controls are pills, content sits on large white (or
-// charcoal) panels, and anything that shows steps or choices is a tube with circles or pills in it.
+// The shared parts every screen is built from. Controls are slim pills, content sits on plain white
+// (or charcoal) panels, and steps are small dots on a thin line. Orange means "you are here" or
+// "needs attention" and nothing else.
 
 const twMerge = extendTailwindMerge({ extend: { classGroups: { rounded: [{ rounded: ['panel', 'card', 'item'] }] } } });
 
@@ -26,17 +27,18 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const BUTTON = {
   primary: 'bg-btn text-btntext hover:opacity-90',
-  secondary: 'bg-field text-ink hover:bg-line',
-  danger: 'bg-field text-danger hover:bg-line',
-  ghost: 'text-muted hover:bg-field hover:text-ink',
+  secondary: 'bg-wash text-ink hover:bg-hollow/25',
+  danger: 'bg-wash text-danger hover:bg-hollow/20',
+  ghost: 'text-muted hover:bg-wash hover:text-ink',
   onTube: 'bg-done text-on hover:bg-white',
 };
-const BUTTON_SIZE = { sm: 'h-10 px-4 text-[16px]', md: 'h-12 px-5', lg: 'h-[60px] px-7 text-[19px]', icon: 'h-12 w-12' };
+// --control is 40px with a mouse and 44px on phones; --control-sm is 36px and 40px.
+const BUTTON_SIZE = { sm: 'h-[var(--control-sm)] px-3.5 text-[15px]', md: 'h-[var(--control)] px-4', lg: 'h-12 px-6 text-[17px]', icon: 'h-[var(--control)] w-[var(--control)]' };
 
 export const Button: React.FC<ButtonProps> = ({ children, variant = 'primary', size = 'md', className, isLoading, icon: Icon, disabled, type = 'button', ...props }) => (
   <button
     type={type}
-    className={cn('inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium transition-[background-color,color,opacity] duration-150 disabled:opacity-50', BUTTON[variant], BUTTON_SIZE[size], className)}
+    className={cn('inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium transition-[background-color,color,opacity] duration-150 disabled:opacity-50', BUTTON[variant], BUTTON_SIZE[size], variant === 'primary' && disabled && !isLoading && 'bg-wash text-muted disabled:opacity-100', className)}
     disabled={disabled || isLoading}
     aria-busy={isLoading || undefined}
     {...props}
@@ -48,7 +50,7 @@ export const Button: React.FC<ButtonProps> = ({ children, variant = 'primary', s
 
 /** A round button with only an icon. The label is required: it is the accessible name and tooltip. */
 export const IconButton: React.FC<Omit<ButtonProps, 'children' | 'size' | 'icon'> & { label: string; icon: LucideIcon; size?: 'sm' | 'md' }> = ({ label, icon: Icon, size = 'md', variant = 'ghost', className, ...props }) => (
-  <Button variant={variant} size="icon" className={cn(size === 'sm' && 'h-10 w-10', className)} aria-label={label} title={label} {...props}>
+  <Button variant={variant} size="icon" className={cn(size === 'sm' && 'h-[var(--control-sm)] w-[var(--control-sm)]', className)} aria-label={label} title={label} {...props}>
     <Icon className="h-5 w-5" strokeWidth={1.75} />
   </Button>
 );
@@ -64,12 +66,12 @@ export const Spinner: React.FC<{ className?: string }> = ({ className }) => (
 
 /** The one content surface. Don't put a panel inside a panel. */
 export const Card: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ className, children, ...props }) => (
-  <div className={cn('rounded-panel bg-panel p-5 lg:px-8 lg:py-7', className)} {...props}>{children}</div>
+  <div className={cn('rounded-panel bg-panel p-5 lg:p-6', className)} {...props}>{children}</div>
 );
 
 /** A section heading with room for one action on the right. */
 export const SectionHead: React.FC<{ title: React.ReactNode; note?: React.ReactNode; action?: React.ReactNode; className?: string }> = ({ title, note, action, className }) => (
-  <div className={cn('mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3', className)}>
+  <div className={cn('mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3', className)}>
     <div className="min-w-0"><h2>{title}</h2>{note && <p className="mt-1 text-muted">{note}</p>}</div>
     {action}
   </div>
@@ -86,10 +88,10 @@ export const Row: React.FC<{ title: React.ReactNode; note?: React.ReactNode; chi
 /** Nothing here yet: the owl, one line saying what will be here, and the action that fills it. */
 export const EmptyState: React.FC<{ title: string; note?: React.ReactNode; pose?: OwlPose; action?: React.ReactNode; className?: string }> = ({ title, note, pose = 'pointing', action, className }) => (
   <div className={cn('flex flex-col items-center px-4 py-10 text-center', className)}>
-    <Owl pose={pose} className="mb-5 h-36" />
-    <h3 className="text-[22px]">{title}</h3>
+    <Owl pose={pose} className="mb-4 h-28" />
+    <h3 className="text-[18px]">{title}</h3>
     {note && <p className="mt-1 max-w-[30em] text-muted">{note}</p>}
-    {action && <div className="mt-6 flex flex-wrap justify-center gap-2">{action}</div>}
+    {action && <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div>}
   </div>
 );
 
@@ -100,22 +102,22 @@ export const Working: React.FC<{ title: string; note?: React.ReactNode; classNam
 
 /* Fields -------------------------------------------------------------------------------------- */
 
-const FIELD = 'w-full min-w-0 bg-field text-ink outline-none transition-shadow focus:shadow-[0_0_0_3px_rgb(var(--here))] disabled:opacity-50';
+const FIELD = 'w-full min-w-0 bg-wash text-ink outline-none transition-shadow focus:shadow-[0_0_0_2px_rgb(var(--hereink))] disabled:opacity-50';
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...props }, ref) => (
-  <input ref={ref} className={cn(FIELD, 'h-12 rounded-full px-5', className)} {...props} />
+  <input ref={ref} className={cn(FIELD, 'h-[var(--control)] rounded-full px-4', className)} {...props} />
 ));
 Input.displayName = 'Input';
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...props }, ref) => (
-  <textarea ref={ref} className={cn(FIELD, 'min-h-28 resize-y rounded-[24px] px-5 py-3.5', className)} {...props} />
+  <textarea ref={ref} className={cn(FIELD, 'min-h-28 resize-y rounded-card px-4 py-3', className)} {...props} />
 ));
 Textarea.displayName = 'Textarea';
 
 export const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = ({ className, children, ...props }) => (
   <span className={cn('relative inline-block min-w-0', className)}>
-    <select className={cn(FIELD, 'h-12 appearance-none truncate rounded-full pl-5 pr-11 [&>option]:bg-panel')} {...props}>{children}</select>
-    <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" />
+    <select className={cn(FIELD, 'h-[var(--control)] appearance-none truncate rounded-full pl-4 pr-10 [&>option]:bg-panel')} {...props}>{children}</select>
+    <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" />
   </span>
 );
 
@@ -125,7 +127,7 @@ export const Field: React.FC<{ label: string; hint?: React.ReactNode; children: 
   const id = children.props.id ?? auto;
   return (
     <div className={className}>
-      <label htmlFor={id} className="mb-2 block font-medium">{label}</label>
+      <label htmlFor={id} className="mb-1.5 block font-medium">{label}</label>
       {React.cloneElement(children, { id })}
       {hint && <p className="mt-2 text-[15px] text-muted">{hint}</p>}
     </div>
@@ -134,16 +136,30 @@ export const Field: React.FC<{ label: string; hint?: React.ReactNode; children: 
 
 export const Switch: React.FC<{ checked: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }> = ({ checked, onChange, label, disabled }) => (
   <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}
-    className="relative h-11 w-[76px] shrink-0 rounded-full bg-tube transition-opacity disabled:opacity-50">
-    <span className={cn('absolute left-[7px] top-[7px] h-[30px] w-[30px] rounded-full transition-[transform,background-color,box-shadow] duration-200 ease-settle', checked ? 'translate-x-8 bg-done' : 'shadow-[inset_0_0_0_3px_rgb(var(--hollow))]')} />
+    className="grid h-11 w-11 shrink-0 place-items-center rounded-full transition-opacity disabled:opacity-50">
+    <span className={cn('h-6 w-10 rounded-full p-[3px] transition-colors duration-200', checked ? 'bg-ink' : 'bg-hollow')}>
+      <span className={cn('block h-[18px] w-[18px] rounded-full bg-panel transition-transform duration-200 ease-settle', checked && 'translate-x-4')} />
+    </span>
   </button>
 );
 
-/* Tubes --------------------------------------------------------------------------------------- */
+/* Choices and figures --------------------------------------------------------------------------------------- */
 
 export interface TabItem<T extends string> { id: T; label: React.ReactNode; count?: number }
 
-/** Tabs in a tube; the open one is orange. Scrolls sideways with fade cues when it overflows. */
+/** The look of a slim row of choices: a pale track and a neutral pill on the chosen one. */
+export const SEGMENT = {
+  bar: 'no-scrollbar relative flex w-fit max-w-full overflow-x-auto rounded-full bg-wash p-0.5 lg:p-1',
+  item: 'flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 transition-colors duration-200 focus-visible:outline-offset-[-3px] lg:h-8',
+  on: 'bg-panel font-medium text-ink dark:bg-hollow/35',
+  off: 'text-muted hover:text-ink',
+};
+
+/** Fades the end of a sideways-scrolling row that has more past it. */
+export const fadeMask = ({ left, right }: { left: boolean; right: boolean }): React.CSSProperties | undefined =>
+  (left || right ? { maskImage: `linear-gradient(to right, ${left ? 'transparent, #000 32px' : '#000'}, ${right ? '#000 calc(100% - 32px), transparent' : '#000'})` } : undefined);
+
+/** Tabs in one slim row. Scrolls sideways with fade cues when it overflows. */
 export function TabBar<T extends string>({ items, value, onChange, label, size = 'md', className }: { items: TabItem<T>[]; value: T; onChange: (id: T) => void; label: string; size?: 'sm' | 'md'; className?: string }) {
   const bar = useRef<HTMLDivElement>(null);
   const [fade, setFade] = useState({ left: false, right: false });
@@ -185,17 +201,13 @@ export function TabBar<T extends string>({ items, value, onChange, label, size =
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
   return (
-    <div className={cn('relative w-fit max-w-full overflow-hidden rounded-full bg-tube', className)}>
-      <div ref={bar} role="tablist" aria-label={label} onKeyDown={move} onScroll={updateFade} className={cn('no-scrollbar relative flex max-w-full overflow-x-auto', size === 'sm' ? 'p-1' : 'p-1.5')}>
-        {items.map(item => (
-          <button key={item.id} type="button" role="tab" aria-selected={item.id === value} tabIndex={item.id === value ? 0 : -1} onClick={() => onChange(item.id)}
-            className={cn('flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full transition-colors duration-200 focus-visible:outline-offset-[-3px] focus-visible:outline-white', size === 'sm' ? 'h-9 px-4 text-[16px]' : 'h-11 px-5', item.id === value ? 'bg-here font-medium text-on' : 'text-soft hover:text-white')}>
-            {item.label}{item.count ? <span className="tabular-nums opacity-70">{item.count}</span> : null}
-          </button>
-        ))}
-      </div>
-      {fade.left && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-8 rounded-l-full bg-gradient-to-r from-tube to-transparent" />}
-      {fade.right && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-8 rounded-r-full bg-gradient-to-l from-tube to-transparent" />}
+    <div ref={bar} role="tablist" aria-label={label} onKeyDown={move} onScroll={updateFade} style={fadeMask(fade)} className={cn(SEGMENT.bar, className)}>
+      {items.map(item => (
+        <button key={item.id} type="button" role="tab" aria-selected={item.id === value} tabIndex={item.id === value ? 0 : -1} onClick={() => onChange(item.id)}
+          className={cn(SEGMENT.item, size === 'sm' && 'px-3 text-[15px]', item.id === value ? SEGMENT.on : SEGMENT.off)}>
+          {item.label}{item.count ? <span className="tabular-nums text-muted">{item.count}</span> : null}
+        </button>
+      ))}
     </div>
   );
 }
@@ -203,19 +215,19 @@ export function TabBar<T extends string>({ items, value, onChange, label, size =
 export const ProgressBar: React.FC<{ value: number; className?: string; label?: string }> = ({ value, className, label }) => {
   const percent = Math.max(0, Math.min(100, value));
   return (
-    <div className={cn('h-[22px] w-full rounded-full bg-tube p-1', className)} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
-      <div className="h-full rounded-full bg-done transition-[width] duration-500 ease-settle" style={{ width: percent ? `max(${percent}%, 14px)` : 0 }} />
+    <div className={cn('h-1.5 w-full rounded-full bg-hollow/25', className)} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
+      <div className="h-full rounded-full bg-ink transition-[width] duration-500 ease-settle" style={{ width: percent ? `max(${percent}%, 6px)` : 0 }} />
     </div>
   );
 };
 
-/** Big numbers in circles along one tube. Folds into a column on phones. */
+/** A few plain numbers, each with a quiet label under it. Two to a row on phones. */
 export const Figures: React.FC<{ items: { value: React.ReactNode; label: string }[]; className?: string }> = ({ items, className }) => (
-  <dl className={cn('grid gap-2 rounded-[52px] bg-tube p-3 text-white lg:flex lg:justify-between lg:rounded-[64px] lg:p-4 lg:pr-9', className)}>
+  <dl className={cn('grid grid-cols-2 gap-x-6 gap-y-5 sm:flex sm:flex-wrap sm:gap-x-14', className)}>
     {items.map(({ value, label }) => (
-      <div key={label} className="flex items-center gap-3.5">
-        <dd className="grid h-[72px] w-[72px] shrink-0 place-items-center rounded-full bg-done text-[30px] font-medium tracking-[-.02em] text-on xl:h-[88px] xl:w-[88px] xl:text-[38px]">{value}</dd>
-        <dt className="leading-[1.3] lg:max-w-[5.5em]">{label}</dt>
+      <div key={label} className="flex flex-col-reverse justify-end gap-0.5">
+        <dt className="text-[15px] leading-[1.35] text-muted">{label}</dt>
+        <dd className="text-[28px] font-medium leading-[1.15] tracking-[-.02em] tabular-nums">{value}</dd>
       </div>
     ))}
   </dl>
@@ -225,7 +237,7 @@ export const Figures: React.FC<{ items: { value: React.ReactNode; label: string 
 
 /** A quiet status word. `tone="here"` for the one that needs attention. */
 export const Badge: React.FC<{ children: React.ReactNode; tone?: 'quiet' | 'here' | 'danger'; className?: string }> = ({ children, tone = 'quiet', className }) => (
-  <span className={cn('inline-flex h-7 items-center whitespace-nowrap rounded-full px-3 text-[15px]', { quiet: 'bg-field text-muted', here: 'bg-here text-on', danger: 'bg-field text-danger' }[tone], className)}>{children}</span>
+  <span className={cn('inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[14px]', { quiet: 'bg-wash text-muted', here: 'bg-here/25 text-ink', danger: 'bg-wash text-danger' }[tone], className)}>{children}</span>
 );
 
 /** Marks a feature that is planned but not switched on yet. */
@@ -254,15 +266,15 @@ export const Modal: React.FC<{ title: string; note?: React.ReactNode; onClose: (
     return () => { document.removeEventListener('keydown', onKey, true); before?.focus?.(); };
   }, []);
   return createPortal(
-    <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/60 sm:items-center sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/50 sm:items-center sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={box} role={role} aria-modal="true" aria-labelledby={heading} tabIndex={-1}
         className={cn('animate-in flex max-h-[92dvh] w-full flex-col rounded-t-panel bg-panel text-ink outline-none sm:rounded-panel', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
-        <div className="flex items-start justify-between gap-4 px-6 pb-2 pt-6 sm:px-8">
-          <div className="min-w-0 pt-1.5"><h2 id={heading}>{title}</h2>{note && <p className="mt-1 text-muted">{note}</p>}</div>
+        <div className="flex items-start justify-between gap-4 px-5 pb-2 pt-5 sm:px-6">
+          <div className="min-w-0 pt-1"><h2 id={heading}>{title}</h2>{note && <p className="mt-1 text-muted">{note}</p>}</div>
           <IconButton label="Close" icon={X} size="sm" className="-mr-2" onClick={onClose} />
         </div>
-        {children && <div className="min-h-0 flex-1 overflow-y-auto px-6 py-3 sm:px-8">{children}</div>}
-        {footer && <div className="flex flex-wrap justify-end gap-2 px-6 pb-6 pt-3 sm:px-8">{footer}</div>}
+        {children && <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3 sm:px-6">{children}</div>}
+        {footer && <div className="flex flex-wrap justify-end gap-2 px-5 pb-5 pt-3 sm:px-6">{footer}</div>}
       </div>
     </div>,
     document.body,

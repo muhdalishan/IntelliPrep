@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { Button, Input, Row } from '../../components/UIComponents';
+import { LogOut } from 'lucide-react';
+import { Button, Input } from '../../components/UIComponents';
+import { Disclosure } from '../../components/Disclosure';
 import { confirmAction, notify } from '../../components/Feedback';
 import { apiFetch } from '../../services/apiClient';
 import { changePassword, forgetStudent, realAccounts, signOut } from '../../services/authService';
 import { disablePush } from '../../services/pushService';
-import { FIELD_ROW, problem, ROWS, SettingsSection, SIDE_ROW } from './SettingsSection';
+import { problem, SettingRow, SettingsGroup } from './SettingsSection';
 
 const DEVICE_KEYS = ['prep_subjects', 'nova_name', 'nova_wake', 'nova_muted', 'goal_days', 'show_boards'];
 
@@ -42,18 +44,22 @@ const clearDeviceData = async () => {
 };
 
 export const AccountSection: React.FC = () => (
-  <SettingsSection id="account" note="Deleting can't be undone" className={ROWS}>
-    <PasswordRow />
-    <Row className={SIDE_ROW} title="Clear data on this device" note="Subjects, notes, flashcards, quizzes and reminders saved in this browser">
-      <Button variant="secondary" onClick={clearDeviceData}>Clear</Button>
-    </Row>
-    <Row className={SIDE_ROW} title="Sign out" note="Your work stays saved to your account">
-      <Button variant="secondary" onClick={() => void signOut()}>Sign out</Button>
-    </Row>
-    <Row title="Delete my account" note="Removes your account and everything in it from our servers">
-      <Button variant="danger" onClick={deleteAccount}>Delete account</Button>
-    </Row>
-  </SettingsSection>
+  <SettingsGroup id="settings-account" title="Account">
+    <button type="button" onClick={() => void signOut()} className="flex min-h-12 w-full items-center justify-between gap-4 rounded-item text-left">
+      Sign out<LogOut className="h-[18px] w-[18px] shrink-0 text-muted" strokeWidth={1.75} aria-hidden="true" />
+    </button>
+    <Disclosure label="More account options">
+      <div className="divide-y divide-line pb-1">
+        <PasswordRow />
+        <SettingRow title="Clear data on this device" note="Subjects, notes, flashcards, quizzes and reminders saved in this browser">
+          <Button variant="secondary" size="sm" aria-label="Clear data on this device" onClick={() => void clearDeviceData()}>Clear</Button>
+        </SettingRow>
+        <SettingRow title="Delete account" note="Removes your account and everything in it from our servers">
+          <Button variant="danger" size="sm" aria-label="Delete account" onClick={() => void deleteAccount()}>Delete</Button>
+        </SettingRow>
+      </div>
+    </Disclosure>
+  </SettingsGroup>
 );
 
 const PasswordRow: React.FC = () => {
@@ -71,11 +77,11 @@ const PasswordRow: React.FC = () => {
   };
 
   return (
-    <Row className={FIELD_ROW} title={<label htmlFor="settings-password">Change password</label>} note={realAccounts ? 'At least 8 characters' : 'Works once accounts are connected'}>
-      <form onSubmit={submit} className="flex w-full gap-2">
-        <Input id="settings-password" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} disabled={!realAccounts} placeholder="New password" className="sm:w-52" />
+    <SettingRow title="Change password" note={realAccounts ? 'At least 8 characters' : 'Works once accounts are connected'} field="settings-password">
+      <form onSubmit={submit} className="flex min-w-0 items-center gap-2">
+        <Input id="settings-password" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} disabled={!realAccounts} placeholder="New password" className="w-48 min-w-0 flex-1" />
         <Button type="submit" variant="secondary" isLoading={busy} disabled={!realAccounts || password.length < 8}>Change</Button>
       </form>
-    </Row>
+    </SettingRow>
   );
 };

@@ -30,7 +30,7 @@ export interface NoteSource {
   quote?: string;
 }
 
-/** Something Nova noticed the student might want, offered for them to accept. */
+/** Something Ollie noticed the student might want, offered for them to accept. */
 export interface AssistantSuggestion {
   action: AssistantAction;
   reason: string;
@@ -91,7 +91,7 @@ const failed = (error: unknown): CommandResult => {
 };
 
 /**
- * Asks Nova. The reply is shown as it's written: `onText` gets the reply so far each
+ * Asks Ollie. The reply is shown as it's written: `onText` gets the reply so far each
  * time more arrives. Resolves with the full, checked answer (actions, sources...).
  */
 export const streamCommand = async (
@@ -126,7 +126,7 @@ const notifyShared = (subjectId: string) =>
 
 /**
  * Carries out the actions. Account subjects use the shared planner and board on the server;
- * subjects kept in this browser use local storage. Returns where to go if Nova was asked to open something.
+ * subjects kept in this browser use local storage. Returns where to go if Ollie was asked to open something.
  */
 export const runActions = async (actions: AssistantAction[], currentSubjectId: string | null): Promise<string | null> => {
   let destination: string | null = null;
@@ -163,6 +163,7 @@ export const runActions = async (actions: AssistantAction[], currentSubjectId: s
     if (action.type === "open_section" && action.section) {
       destination = action.section === "studyroom" ? "/groups" : action.section === "dashboard" || !subjectId
         ? "/dashboard"
+        : action.section === "progress" ? `/progress?subject=${subjectId}`
         : `/subject/${subjectId}?tab=${action.section}`;
     }
   }

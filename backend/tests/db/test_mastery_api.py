@@ -280,3 +280,42 @@ def test_results_are_private_and_written_only_by_the_server(client, students, ai
             "values (%s, %s, 'AVL rotations', true)",
             (alice_id, sid),
         )
+
+
+def test_mind_maps_are_made_from_picked_notes_and_kept(client, students, ai):
+    (_, alice), (_, bob) = students
+    sid = new_subject(client, alice)
+    for name, words in (("trees.txt", b"AVL trees rotate."), ("graphs.txt", b"BFS visits.")):
+        client.post(
+            "/api/documents",
+            data={"subject_id": sid},
+            files={"file": (name, words, "text/plain")},
+            headers=alice,
+        )
+    ids = {s["filename"]: s["id"] for s in overview(client, alice, sid)["sources"]}
+    url = f"/api/mastery/{sid}/maps"
+    assert client.get(url, headers=alice).json() == []
+
+    made = client.post(url, json={"document_ids": [ids["graphs.txt"]]}, headers=alice)
+    assert made.status_code == 201
+    assert made.json()["title"] == "graphs.txt"
+    assert made.json()["chapters"][2]["topics"][1]["subtopics"] == ["Dijkstra", "Bellman-Ford"]
+    assert "graphs.txt" in ai[-1] and "trees.txt" not in ai[-1]
+
+    both = {"document_ids": list(ids.values()), "topic": " rotate "}
+    assert client.post(url, json=both, headers=alice).json()["title"] == "rotate"
+    assert "about this topic: rotate" in ai[-1] and "graphs.txt" not in ai[-1]
+    # The subject's own topics are not touched.
+    assert not overview(client, alice, sid)["has_outline"]
+
+    asked = len(ai)
+    unknown = {"document_ids": ["00000000-0000-0000-0000-000000000001"]}
+    assert client.post(url, json=unknown, headers=alice).status_code == 422
+    picked = {"document_ids": [ids["graphs.txt"]]}
+    assert client.post(url, json=picked, headers=bob).status_code == 422
+    assert len(ai) == asked
+    assert client.get(url, headers=bob).json() == []
+    first = made.json()["id"]
+    assert client.delete(f"/api/mastery/maps/{first}", headers=bob).status_code == 404
+    assert client.delete(f"/api/mastery/maps/{first}", headers=alice).status_code == 204
+    assert [m["title"] for m in client.get(url, headers=alice).json()] == ["rotate"]

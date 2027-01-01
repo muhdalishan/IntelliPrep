@@ -34,7 +34,7 @@ export const useSubject = (id: string) => {
       .catch(() => setState('failed'));
   }, [id, onAccount]);
 
-  // Nova can change the exam date while the subject is open.
+  // Ollie can change the exam date while the subject is open.
   useEffect(() => {
     load();
     window.addEventListener(SUBJECTS_CHANGED, load);

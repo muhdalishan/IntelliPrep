@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Minimize2 } from 'lucide-react';
 import { BoardRef } from '../../hooks/useCanvasDoc';
 import { useTheme } from '../../services/theme';
 import { cn, Spinner } from '../UIComponents';
-import { FullScreenButton, MainTools, ToolOptions, ToolTube, ZoomTools } from './BoardTools';
+import { MainTools, ToolBar, ToolButton, ToolOptions, ZoomTools } from './BoardTools';
 import { ItemView, ShapeGraphic } from './ItemView';
 import { Rect, Tool } from './model';
 import { paper, shown } from './palette';
@@ -28,22 +29,22 @@ const SAVING = { loading: 'Opening', saving: 'Saving', unsaved: 'Unsaved changes
 const SaveStatus: React.FC<{ doc: ReturnType<typeof useBoardEditor>['doc']; title?: string; sharedNote?: string }> = ({ doc, title, sharedNote }) => {
   const failed = doc.state === 'error';
   return (
-    <ToolTube role="status" className={cn('h-14 min-w-0 gap-2 px-5 text-soft', failed && 'pr-1.5')}>
-      {title && <span className="truncate font-medium text-white">{title}</span>}
-      <span className={cn('min-w-0 truncate', failed && 'text-white')}>{doc.state === 'error' ? doc.error ?? "Couldn't save" : SAVING[doc.state]}</span>
+    <ToolBar role="status" className={cn('h-9 min-w-0 gap-2 px-3.5 text-[15px] text-muted', failed && 'pr-0.5')}>
+      {title && <span className="truncate font-medium text-ink">{title}</span>}
+      <span className={cn('min-w-0 truncate', failed && 'text-ink')}>{doc.state === 'error' ? doc.error ?? "Couldn't save" : SAVING[doc.state]}</span>
       {sharedNote && !failed && <span className="hidden truncate [@container_(min-width:76rem)]:inline">{sharedNote}</span>}
-      {failed && <button type="button" onClick={doc.retry} className="ml-1 h-11 shrink-0 rounded-full bg-done px-4 font-medium text-on hover:bg-white">Retry</button>}
-    </ToolTube>
+      {failed && <button type="button" onClick={doc.retry} className="ml-1 h-8 shrink-0 rounded-full px-3 font-medium text-ink hover:bg-wash">Retry</button>}
+    </ToolBar>
   );
 };
 
 const SelectionBox: React.FC<{ box: Rect; handles: readonly (typeof HANDLES)[number][] }> = ({ box, handles }) => (
   <div className="pointer-events-none absolute" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
-    <div className="absolute -inset-1.5 rounded-[8px] border-2 border-here" />
+    <div className="absolute -inset-1.5 rounded-[6px] border border-here" />
     {handles.map(h => (
       <span
         key={h} data-handle={h}
-        className="pointer-events-auto absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-here bg-done before:absolute before:-inset-2"
+        className="pointer-events-auto absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-here bg-white before:absolute before:-inset-2"
         style={{ left: h.includes('w') ? -5 : h.includes('e') ? box.w + 5 : box.w / 2, top: h.includes('n') ? -5 : h.includes('s') ? box.h + 5 : box.h / 2, cursor: `${h}-resize` }}
       />
     ))}
@@ -100,7 +101,7 @@ export const StudyCanvas: React.FC<{
         tabIndex={0}
         role="application"
         aria-label="Board. Use the toolbar to add notes, drawings, shapes and pictures."
-        className="absolute inset-0 select-none overflow-hidden rounded-[inherit] text-on outline-none focus-visible:shadow-[inset_0_0_0_3px_rgb(var(--here))]"
+        className="absolute inset-0 select-none overflow-hidden rounded-[inherit] text-on outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--hereink))]"
         style={{
           ...paper(theme, GRID * cam.z),
           ...(cam.z <= 0.3 && { backgroundImage: 'none' }),
@@ -132,11 +133,11 @@ export const StudyCanvas: React.FC<{
 
         {/* Drawn at screen size, so it stays crisp at any zoom. */}
         {box && <SelectionBox box={box} handles={tool === 'select' ? HANDLES.filter(h => !(onlyText && (h === 'n' || h === 's'))) : []} />}
-        {band && <div className="pointer-events-none absolute rounded-[6px] border-2 border-here bg-here/15" style={{ left: band.x, top: band.y, width: band.w, height: band.h }} />}
+        {band && <div className="pointer-events-none absolute rounded-[6px] border border-here bg-here/15" style={{ left: band.x, top: band.y, width: band.w, height: band.h }} />}
 
         {empty && (
           <div className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 text-center">
-            <p className="text-[22px] font-medium">Nothing on this board yet</p>
+            <p className="text-[18px] font-medium">Nothing on this board yet</p>
             <p className="mx-auto mt-1 max-w-[34em] [text-wrap:balance] sm:hidden">Tap the sticky note tool or add a picture to start</p>
             <p className="mx-auto mt-1 hidden max-w-[34em] [text-wrap:balance] sm:block">Double-click for a sticky note, pick a tool, or drop in a picture</p>
           </div>
@@ -148,10 +149,10 @@ export const StudyCanvas: React.FC<{
         <div className="flex w-full items-start gap-2 max-sm:justify-center">
           <MainTools tool={tool} onTool={pickTool} shape={prefs.shape} onPictures={pickPictures} canUndo={editor.canUndo} canRedo={editor.canRedo} onUndo={editor.undo} onRedo={editor.redo}
             onFit={() => camera.fit(items)} expanded={expanded} onExpand={() => setExpanded(!expanded)} />
-          <ZoomTools zoom={cam.z} onZoom={camera.zoomBy} onReset={camera.zoomReset} onFit={() => camera.fit(items)} className="hidden shrink-0 sm:absolute sm:bottom-0 sm:left-0 sm:flex [@container_(min-width:64rem)]:static" />
-          <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:fixed max-sm:bottom-[calc(4.75rem+var(--dock,0px)+env(safe-area-inset-bottom))] max-sm:left-4 max-sm:z-20">
+          <ZoomTools zoom={cam.z} onZoom={camera.zoomBy} onReset={camera.zoomReset} className="hidden shrink-0 sm:absolute sm:bottom-0 sm:left-0 sm:flex [@container_(min-width:64rem)]:static" />
+          <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:fixed max-sm:bottom-[calc(4.75rem+var(--dock,0px)+env(safe-area-inset-bottom))] max-sm:left-7 max-sm:z-20">
             {!failed && status}
-            <ToolTube className="hidden shrink-0 sm:flex"><FullScreenButton on={expanded} onToggle={() => setExpanded(!expanded)} /></ToolTube>
+            {expanded && <ToolBar className="hidden shrink-0 sm:flex"><ToolButton label="Exit full screen" shortcut="Esc" icon={Minimize2} onClick={() => setExpanded(false)} /></ToolBar>}
           </div>
         </div>
         {failed && <div className="ml-auto max-w-full max-sm:mr-auto">{status}</div>}

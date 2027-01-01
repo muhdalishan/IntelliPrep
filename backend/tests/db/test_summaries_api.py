@@ -1,6 +1,7 @@
 """Summaries from saved documents cite pages and are kept in a private history."""
 
 from typing import Annotated
+from uuid import uuid4
 
 import pytest
 from fastapi import Depends
@@ -12,6 +13,7 @@ from app.core import llm
 from app.core.security import CurrentUser, get_current_user
 from app.db.session import get_sessionmaker, get_user_db, user_session
 from app.main import app
+from app.modules.summaries.router import _fair_share
 
 NOTES = "Paging maps virtual pages to physical frames. A TLB caches recent translations."
 
@@ -122,3 +124,43 @@ def test_summaries_respect_who_can_see_what(client, students, ai) -> None:
     )
     assert client.post("/api/summary/documents", json=request, headers=bob).status_code == 201
     assert client.get("/api/summary/saved", headers=alice).json() == []  # Bob's is his own
+
+
+def test_several_notes_become_one_named_summary(client, students, ai) -> None:
+    alice, _, _ = students
+    subject, first = setup_subject(client, alice)
+    second = client.post(
+        "/api/documents",
+        data={"subject_id": subject["id"]},
+        files={"file": ("swap.txt", b"Swapping moves pages to disk.", "text/plain")},
+        headers=alice,
+    ).json()
+    made = client.post(
+        "/api/summary/documents",
+        json={
+            "subject_id": subject["id"],
+            "document_ids": [first["id"], second["id"]],
+            "title": "Chapter 3",
+        },
+        headers=alice,
+    ).json()
+    assert made["title"] == "Chapter 3"
+    assert made["source_document_ids"] == [first["id"], second["id"]]
+    assert "ONE joined" in ai[-1]["instructions"]
+    assert "memory.txt" in ai[-1]["input"] and "swap.txt" in ai[-1]["input"]
+
+
+def test_a_long_note_leaves_room_for_the_others() -> None:
+    long, short, last = uuid4(), uuid4(), uuid4()
+    blocks = {
+        long: [f"L{i:03}" + "x" * 96 for i in range(100)],
+        short: ["S" * 50],
+        last: [f"Z{i:03}" + "x" * 96 for i in range(100)],
+    }
+    kept = _fair_share(blocks, 2000)
+    assert sum(map(len, kept)) <= 2000
+    assert "S" * 50 in kept
+    starts = [k[:4] for k in kept]
+    # Each long note is spread over its whole length, in order, and gets about an equal part.
+    assert sum(s[0] == "L" for s in starts) >= 9 and sum(s[0] == "Z" for s in starts) >= 9
+    assert starts[0] == "L000" and max(s for s in starts if s[0] == "L") > "L080"

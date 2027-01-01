@@ -344,3 +344,65 @@ def test_a_silent_recording_is_refused(client, students, ai, monkeypatch) -> Non
     assert response.status_code == 422
     assert response.json()["detail"] == "No speech could be heard in this recording."
     assert client.get(f"/api/documents?subject_id={subject['id']}", headers=alice).json() == []
+
+
+def _picture(size=(900, 600), kind="PNG") -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    out = BytesIO()
+    Image.new("RGB", size, "white").save(out, format=kind)
+    return out.getvalue()
+
+
+def _add_picture(client, headers, data: bytes, name="board.png"):
+    subject = client.post("/api/workspace/subjects", json={"name": "DSA"}, headers=headers).json()
+    return subject, client.post(
+        "/api/documents",
+        data={"subject_id": subject["id"]},
+        files={"file": (name, data, "image/png")},
+        headers=headers,
+    )
+
+
+def test_a_picture_is_read_once_then_searchable(client, students, ai, monkeypatch) -> None:
+    sent: list = []
+
+    async def fake_text(instructions, input, max_output_tokens=4000):
+        sent.append(instructions)
+        return AVL
+
+    monkeypatch.setattr(llm, "generate_text", fake_text)
+    alice, bob, _ = students
+    picture = _picture()
+    subject, uploaded = _add_picture(client, alice, picture)
+    assert uploaded.status_code == 202 and uploaded.json()["format"] == "image"
+    assert uploaded.json()["transcript"] == AVL
+    assert len(sent) == 1 and "picture" in sent[0]  # not read again by the indexing job
+
+    [document] = client.get(f"/api/documents?subject_id={subject['id']}", headers=alice).json()
+    assert document["status"] == "completed" and document["chunk_count"] >= 1
+    original = client.get(f"/api/documents/{document['id']}/file", headers=alice)
+    assert original.headers["content-type"] == "image/png" and original.content == picture
+    assert client.get(f"/api/documents/{document['id']}/file", headers=bob).status_code == 404
+    body = ask(client, alice, subject["id"], "How does an AVL tree fix its balance factor?").json()
+    assert body["citations"][0]["filename"] == "board.png"
+
+
+def test_a_picture_with_nothing_in_it_is_refused(client, students, ai, monkeypatch) -> None:
+    async def blank(instructions, input, max_output_tokens=4000):
+        return "[blank page]"
+
+    monkeypatch.setattr(llm, "generate_text", blank)
+    _, refused = _add_picture(client, students[0], _picture())
+    assert refused.status_code == 422 and "sharper" in refused.json()["detail"]
+
+
+def test_a_broken_picture_is_refused_before_any_ai(client, students, ai, monkeypatch) -> None:
+    async def never(*args, **kwargs):
+        raise AssertionError("no AI for a broken picture")
+
+    monkeypatch.setattr(llm, "generate_text", never)
+    _, refused = _add_picture(client, students[0], b"\x89PNG\r\n\x1a\n" + b"broken" * 20)
+    assert refused.status_code == 422 and "couldn't be opened" in refused.json()["detail"]

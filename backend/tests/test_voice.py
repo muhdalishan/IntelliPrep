@@ -1,4 +1,4 @@
-"""Nova's mic: recordings become text, only for signed-in students."""
+"""Ollie's mic: recordings become text, only for signed-in students."""
 
 import pytest
 from fastapi.testclient import TestClient

@@ -26,7 +26,7 @@ const Dictating: React.FC<{ nova: Nova }> = ({ nova: { dictation } }) => {
   );
 };
 
-export const Composer: React.FC<{ nova: Nova }> = ({ nova }) => {
+export const Composer: React.FC<{ nova: Nova; micInUse: boolean }> = ({ nova, micInUse }) => {
   const { typed, setTyped, name, dictation, thinking, isOpen } = nova;
   const box = useRef<HTMLTextAreaElement>(null);
   const dictating = dictation.state !== 'off';
@@ -44,7 +44,7 @@ export const Composer: React.FC<{ nova: Nova }> = ({ nova }) => {
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); nova.send(typed); } }}
         placeholder={`Ask ${name}`} aria-label={`Message ${name}`}
         className="max-h-40 min-w-0 flex-1 resize-none bg-transparent py-2.5 pl-4 text-ink outline-none" />
-      <button type="button" onClick={dictation.start} disabled={thinking} aria-label="Speak your message" title="Speak" className={cn(ROUND, 'text-muted hover:bg-line hover:text-ink')}><Mic className="h-5 w-5" strokeWidth={1.75} /></button>
+      <button type="button" onClick={dictation.start} disabled={thinking || micInUse} aria-label="Speak your message" title="Speak" className={cn(ROUND, 'text-muted hover:bg-line hover:text-ink')}><Mic className="h-5 w-5" strokeWidth={1.75} /></button>
       <button type="submit" aria-label="Send" title="Send" disabled={thinking || !typed.trim()} className={cn(ROUND, 'bg-btn text-btntext')}><ArrowUp className="h-5 w-5" /></button>
     </form>
   );

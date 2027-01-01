@@ -31,6 +31,14 @@ Structure: a one-line overview, then each main topic as a heading with its sub-t
 points, definitions and formulas as short bullets. Use plain text with '#' headings and '-' bullets.
 Keep formulas exactly as written in the notes."""
 
+JOIN_NOTES = """These files belong together, like the lectures of one chapter.
+Write ONE joined summary, never one per file: order it by topic, the way the chapter would be
+taught, put what several files say about the same idea in one place, say it once, and cover every
+file. Finish with a '# Key points to remember' section of 5 to 8 bullets for the whole set."""
+
+MAX_JOINED_CHARS = 120_000
+"""For several files together: about 30k tokens."""
+
 CITE_PAGES = """The notes are split by "--- <file>, p. N ---" markers. End every bullet with the
 page it came from, like (p. 4), or (week3.pdf, p. 4) when there are several files."""
 
@@ -72,7 +80,7 @@ class SummaryIn(BaseModel):
 
 class FromDocuments(BaseModel):
     subject_id: UUID
-    document_ids: list[UUID] = Field(min_length=1, max_length=10)
+    document_ids: list[UUID] = Field(min_length=1, max_length=20)
     title: str | None = Field(default=None, max_length=160)
     focus: str | None = Field(default=None, max_length=500)
 
@@ -99,6 +107,23 @@ async def _save(db: UserDb, values: dict) -> SavedSummary:
     return SavedSummary(**row)
 
 
+def _fair_share(blocks: dict[UUID, list[str]], limit: int) -> list[str]:
+    """Every file gets a part: short ones whole, long ones spread evenly from start to end."""
+    kept: dict[UUID, list[str]] = {}
+    room = limit
+    for left, document in enumerate(
+        sorted(blocks, key=lambda d: sum(map(len, blocks[d]))), start=-len(blocks)
+    ):
+        share, parts = room // -left, blocks[document]
+        size = sum(map(len, parts))
+        if size > share:
+            count = max(1, len(parts) * share // size)
+            parts = [parts[i * len(parts) // count] for i in range(count)]
+        kept[document] = parts
+        room -= sum(map(len, parts))
+    return [block for document in blocks for block in kept[document]]
+
+
 @router.post("/documents", status_code=status.HTTP_201_CREATED, dependencies=[AIQuota])
 async def summarise_documents(body: FromDocuments, db: UserDb) -> SavedSummary:
     """Summarises saved documents with page citations and keeps the summary."""
@@ -123,32 +148,33 @@ async def summarise_documents(body: FromDocuments, db: UserDb) -> SavedSummary:
             detail="No searchable documents found. Upload them first and wait until they're ready.",
         )
 
-    parts, used, seen = [], 0, set()
+    blocks: dict[UUID, list[str]] = {}
     for row in rows:
         pages = (
             f"p. {row['page_start']}"
             if row["page_start"] == row["page_end"]
             else f"pp. {row['page_start']}-{row['page_end']}"
         )
-        block = f"--- {row['filename']}, {pages} ---\n{row['content']}"
-        if used + len(block) > MAX_NOTES_CHARS:
-            break
-        parts.append(block)
-        used += len(block)
-        seen.add(row["document_id"])
+        blocks.setdefault(row["document_id"], []).append(
+            f"--- {row['filename']}, {pages} ---\n{row['content']}"
+        )
+    several = len(blocks) > 1
+    parts = _fair_share(blocks, MAX_JOINED_CHARS if several else MAX_NOTES_CHARS)
 
     focus = f"Focus on: {body.focus}\n\n" if body.focus else ""
     content = await llm.generate_text(
-        f"{INSTRUCTIONS}\n{CITE_PAGES}", focus + llm.as_notes("\n\n".join(parts))
+        f"{INSTRUCTIONS}\n{JOIN_NOTES if several else ''}\n{CITE_PAGES}",
+        focus + llm.as_notes("\n\n".join(parts)),
+        max_output_tokens=8000 if several else 4000,
     )
-    filenames = list(dict.fromkeys(r["filename"] for r in rows if r["document_id"] in seen))
+    filenames = list(dict.fromkeys(r["filename"] for r in rows))
     return await _save(
         db,
         {
             "subject_id": body.subject_id,
             "title": (body.title or f"Summary of {', '.join(filenames)}")[:160],
             "content": content,
-            "source_document_ids": [r for r in body.document_ids if r in seen],
+            "source_document_ids": [r for r in body.document_ids if r in blocks],
             "cites_pages": True,
         },
     )

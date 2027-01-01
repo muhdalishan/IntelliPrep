@@ -6,7 +6,7 @@ import { StoredDocument } from '../../services/documentService';
 import { FileButton } from './FileButton';
 import { Material } from './useMaterial';
 
-const KINDS = 'PDF, PowerPoint, audio or text, up to 25 MB';
+const KINDS = 'PDF, PowerPoint, photos, audio or text, up to 25 MB';
 
 const Status: React.FC<{ doc: StoredDocument }> = ({ doc }) => {
   const shared = doc.owned ? '' : ', shared with you';
@@ -37,7 +37,7 @@ export const Notes: React.FC<{ subjectId: string; onAccount: boolean; material: 
               </Row>
             ))}
           </div>
-        </> : <EmptyState pose="reading" title="Add your lecture notes" note={`Slides and recordings work too. ${KINDS}`} action={upload} />}
+        </> : <EmptyState pose="reading" title="Add your lecture notes" note={`Slides, photos and recordings work too. ${KINDS}`} action={upload} />}
       </Card>
       <AskNotes subjectId={subjectId} enabled={onAccount} searchable={documents.some(d => d.status === 'completed')} />
     </div>

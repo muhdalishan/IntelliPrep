@@ -17,23 +17,26 @@ export const useSummaries = (subjectId: string, onAccount: boolean, material: Ma
   const [version, setVersion] = useState(0);
   const [earlier, setEarlier] = usePersistentState<LocalSummary[]>(`ip_summaries_${subjectId}`, () => []);
 
-  /** Writes a summary of what is chosen, or of `from`, and opens it. */
-  const make = async (from: Choice = material.choice) => {
-    if (busy) return;
+  /** Writes one summary of everything in `from` and opens it. Resolves to whether it worked. */
+  const make = async (from: Choice, name = ''): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     try {
-      const title = material.titleFor('summary', from);
-      const { text, focus, subjectId: account } = material.sourceOf(from);
+      const named = name.trim();
+      const title = named || material.titleFor('summary', from);
+      const { focus, subjectId: account } = material.sourceOf(from);
       // Stored documents are summarised by the server, which cites their pages and keeps the summary.
       const ids = await material.documentIds(from.picked);
-      const content = ids ? (await summariseDocuments(subjectId, ids, focus)).content : await summarise(text, focus, account);
+      const content = ids ? (await summariseDocuments(subjectId, ids, focus, named)).content : await summarise(await material.textFor(from.picked), focus, account);
       setReading({ title, topic: focus, content, notes: from.picked });
       logStudyDay();
       if (!onAccount) setEarlier(all => [{ id: crypto.randomUUID(), doc: from.picked, content, title, date: savedAt(new Date().toISOString()) }, ...all]);
       else if (!ids) await saveSummary(subjectId, title, content).catch(() => notify("The summary is ready but couldn't be saved. Copy it to keep it.", 'error'));
       setVersion(v => v + 1);
+      return true;
     } catch (error) {
       notify(`Couldn't make the summary. ${error instanceof Error ? error.message : ''}`, 'error');
+      return false;
     } finally {
       setBusy(false);
     }

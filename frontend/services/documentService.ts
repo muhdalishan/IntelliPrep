@@ -1,4 +1,5 @@
-import { apiFetch, ApiError } from "./apiClient";
+import { apiBlob, apiFetch, ApiError } from "./apiClient";
+import { rememberedBy } from "./remembered";
 
 export interface ExtractedDocument {
   filename: string;
@@ -13,7 +14,7 @@ export interface StoredDocument {
   id: string;
   subject_id: string;
   filename: string;
-  format: "pdf" | "text" | "pptx" | "audio";
+  format: "pdf" | "text" | "pptx" | "audio" | "image";
   status: "uploaded" | "processing" | "completed" | "failed";
   failure_reason: string | null;
   page_count: number | null;
@@ -21,7 +22,7 @@ export interface StoredDocument {
   chunk_count: number;
   created_at: string;
   owned: boolean;
-  /** A recording's text, returned once on upload. */
+  /** A recording's or picture's text, returned once on upload. */
   transcript?: string | null;
 }
 
@@ -53,14 +54,24 @@ export interface NotesExchange {
 
 /** Slide decks and lecture recordings, read by the backend like PDFs. */
 export const isDeck = (file: File) => /\.pptx$/i.test(file.name);
+export const isWord = (file: File) => /\.docx$/i.test(file.name);
 export const isRecording = (file: File) => file.type.startsWith("audio/") || /\.(mp3|m4a|wav|webm|ogg)$/i.test(file.name);
+export const isPicture = (file: File) => file.type.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+
+/** Phones call every photo "image.jpg", and notes are told apart by name, so those get the time instead. */
+export const withOwnName = (file: File): File => {
+  if (!isPicture(file) || !/^(image|photo|blob)?(\.\w+)?$/i.test(file.name)) return file;
+  const now = new Date();
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, "0")).join(".");
+  return new File([file], `Photo ${now.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}.jpg`, { type: file.type });
+};
 
 /** Every kind of study file the app reads, for file pickers. */
-export const STUDY_FILE_ACCEPT = ".pdf,.pptx,.txt,.md,.csv,.mp3,.m4a,.wav,.webm,.ogg,audio/*";
+export const STUDY_FILE_ACCEPT = ".pdf,.docx,.pptx,.txt,.md,.csv,.mp3,.m4a,.wav,.webm,.ogg,audio/*,image/*";
 
-/** Files the search index accepts: PDFs, decks, recordings and plain text. */
+/** Files the search index accepts: PDFs, decks, recordings, pictures and plain text. */
 export const isIndexable = (file: File) =>
-  isPdf(file) || isDeck(file) || isRecording(file) || /\.(txt|md|csv)$/i.test(file.name);
+  isPdf(file) || isWord(file) || isDeck(file) || isRecording(file) || isPicture(file) || /\.(txt|md|csv)$/i.test(file.name);
 
 /** Saves a file to an account subject; the server makes it searchable in the background. */
 export const uploadDocument = (subjectId: string, file: File) => {
@@ -70,12 +81,17 @@ export const uploadDocument = (subjectId: string, file: File) => {
   return apiFetch<StoredDocument>("/documents", { method: "POST", body: form });
 };
 
-export const listDocuments = (subjectId: string) =>
-  apiFetch<StoredDocument[]>(`/documents?subject_id=${encodeURIComponent(subjectId)}`);
+const documents = rememberedBy((subjectId: string) =>
+  apiFetch<StoredDocument[]>(`/documents?subject_id=${encodeURIComponent(subjectId)}`), { key: "documents" });
+export const listDocuments = documents.ask;
+export const lastDocuments = documents.last;
 
 /** A stored document's text, for notes added on another device. */
 export const documentText = (documentId: string) =>
   apiFetch<{ text: string }>(`/documents/${documentId}/text`).then(r => r.text);
+
+/** The original file, as it was uploaded. */
+export const documentFile = (documentId: string) => apiBlob(`/documents/${documentId}/file`);
 
 export const deleteDocument = (documentId: string) =>
   apiFetch<void>(`/documents/${documentId}`, { method: "DELETE" });
@@ -110,9 +126,12 @@ export const extractPdf = async (file: File): Promise<ExtractedDocument> => {
   return apiFetch<ExtractedDocument>("/documents/extract", { method: "POST", body: form });
 };
 
-/** Reads an uploaded file as study text: PDFs, decks and recordings go through the backend, text files are read here. */
+/** Reads an uploaded file as study text: PDFs, decks, pictures and recordings go through the backend, text files are read here. */
 export const readStudyFile = async (file: File): Promise<{ content: string; note?: string }> => {
-  if (!isPdf(file) && !isDeck(file) && !isRecording(file)) {
+  if (/\.(doc|ppt)$/i.test(file.name)) {
+    throw new Error(`${file.name} is in an old Office format. Save it as ${/\.doc$/i.test(file.name) ? '.docx' : '.pptx'} or PDF, then upload that.`);
+  }
+  if (!isPdf(file) && !isWord(file) && !isDeck(file) && !isRecording(file) && !isPicture(file)) {
     return { content: await file.text() };
   }
   try {
@@ -128,6 +147,7 @@ export const readStudyFile = async (file: File): Promise<{ content: string; note
     if (!doc.text.trim()) {
       throw new ApiError(422, isRecording(file)
         ? "No speech could be heard in this recording."
+        : isWord(file) ? "This Word document has no text in it."
         : isDeck(file) ? "This deck has no text on its slides." : "No text could be read from this PDF. It may be fully scanned.");
     }
     if (doc.text.length > 60_000) {

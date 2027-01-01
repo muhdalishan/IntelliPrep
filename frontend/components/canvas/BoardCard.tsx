@@ -1,8 +1,8 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BoardSummary } from '../../services/boardService';
 import { useTheme } from '../../services/theme';
-import { cn, IconButton, Input } from '../UIComponents';
+import { RowMenu } from '../RowMenu';
+import { Input } from '../UIComponents';
 import { ItemView } from './ItemView';
 import { Item, unionRect } from './model';
 import { paper } from './palette';
@@ -53,24 +53,14 @@ const BoardPreview: React.FC<{ items: Item[] }> = ({ items }) => {
 /** One board on the boards page: what's on it, its name, and rename and delete. */
 export const BoardCard: React.FC<{
   board: BoardSummary;
-  canDelete: boolean;
+  /** Why this student can't delete it, such as "Only board". */
+  keepBecause?: string;
   onOpen: () => void;
   onRename: (title: string) => Promise<void>;
   onDelete: () => void;
-}> = ({ board, canDelete, onOpen, onRename, onDelete }) => {
-  const [menu, setMenu] = useState(false);
+}> = ({ board, keepBecause, onOpen, onRename, onDelete }) => {
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState(board.title);
-  const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menu) return;
-    const away = (e: MouseEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false); };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key); };
-  }, [menu]);
-
   const saveTitle = async () => {
     setRenaming(false);
     const next = title.trim();
@@ -78,32 +68,26 @@ export const BoardCard: React.FC<{
     else setTitle(board.title);
   };
 
-  const item = 'flex h-11 w-full items-center rounded-[14px] px-3.5 text-left hover:bg-field disabled:opacity-50 disabled:hover:bg-transparent';
   return (
     <div className="min-w-0">
       <button type="button" onClick={onOpen} className="block w-full rounded-panel transition-opacity hover:opacity-90" aria-label={`Open ${board.title}`}>
         <BoardPreview items={board.preview} />
       </button>
-      <div className="mt-3 flex items-start gap-2 pl-2">
+      <div className="mt-2 flex items-start gap-2 pl-1">
         <div className="min-w-0 flex-1">
           {renaming ? (
             <Input
-              autoFocus value={title} maxLength={80} aria-label="Board name" className="h-10 bg-panel"
+              autoFocus value={title} maxLength={80} aria-label="Board name" className="bg-panel"
               onChange={e => setTitle(e.target.value)} onBlur={saveTitle}
               onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setTitle(board.title); setRenaming(false); } }}
             />
           ) : <h3><button type="button" onClick={onOpen} className="block max-w-full truncate text-left font-medium" title={board.title}>{board.title}</button></h3>}
-          <p className="text-[16px] text-muted">{board.item_count === 0 ? 'Empty' : `${board.item_count} item${board.item_count === 1 ? '' : 's'}`}, edited {ago(board.updated_at)}</p>
+          <p className="text-[15px] text-muted">{board.item_count === 0 ? 'Empty' : `${board.item_count} item${board.item_count === 1 ? '' : 's'}`}, edited {ago(board.updated_at)}</p>
         </div>
-        <div ref={menuRef} className="relative">
-          <IconButton size="sm" label={`More for ${board.title}`} icon={MoreHorizontal} aria-expanded={menu} className={cn('hover:bg-panel', menu && 'bg-panel text-ink')} onClick={() => setMenu(!menu)} />
-          {menu && (
-            <div className="animate-in absolute bottom-full right-0 z-20 mb-2 w-44 rounded-card bg-panel p-1.5 shadow-[0_8px_24px_rgba(0,0,0,.3)]">
-              <button type="button" className={item} onClick={() => { setMenu(false); setRenaming(true); }}>Rename</button>
-              <button type="button" className={cn(item, 'text-danger')} disabled={!canDelete} title={canDelete ? undefined : 'The only board, or one someone else made'} onClick={() => { setMenu(false); onDelete(); }}>Delete</button>
-            </div>
-          )}
-        </div>
+        <RowMenu label={`More for ${board.title}`} items={[
+          { label: 'Rename', onSelect: () => setRenaming(true) },
+          { label: 'Delete', danger: true, disabled: Boolean(keepBecause), note: keepBecause, onSelect: onDelete },
+        ]} />
       </div>
     </div>
   );

@@ -271,7 +271,7 @@ export const MeetingRoom: React.FC<Props> = ({ groupId, groupName, live: group, 
       <header className="flex shrink-0 items-center gap-3 px-4 py-3 sm:px-6">
         <h2 className="min-w-0 truncate">{groupName}</h2>
         <span className="mr-auto shrink-0 tabular-nums text-muted">{formatClock(elapsed)}</span>
-        <Button variant="secondary" title="Keep the meeting in a small window and go back to the chat" onClick={() => setMinimized(true)}>Back to chat</Button>
+        <Button variant="ghost" title="Keep the meeting in a small window and go back to the chat" onClick={() => setMinimized(true)}>Back to chat</Button>
       </header>
 
       <div className="relative flex min-h-0 flex-1 gap-3 px-3 pb-3 sm:px-6 sm:pb-5">
@@ -294,9 +294,9 @@ export const MeetingRoom: React.FC<Props> = ({ groupId, groupName, live: group, 
         </div>
 
         {showPeople && (
-          <aside aria-label="People" className="overflow-y-auto rounded-[28px] bg-panel p-6 max-md:absolute max-md:inset-x-3 max-md:bottom-3 max-md:top-0 md:w-80 md:shrink-0">
-            <SectionHead title={`People, ${count}`} action={<Button size="sm" variant="secondary" aria-label="Close people" onClick={() => setShowPeople(false)}>Close</Button>} />
-            <ul className="grid grid-cols-[minmax(0,1fr)] gap-4">
+          <aside aria-label="People" className="overflow-y-auto rounded-panel bg-panel p-5 max-md:absolute max-md:inset-x-3 max-md:bottom-3 max-md:top-0 md:w-80 md:shrink-0">
+            <SectionHead title={`People, ${count}`} action={<Button size="sm" variant="ghost" aria-label="Close people" onClick={() => setShowPeople(false)}>Close</Button>} />
+            <ul className="grid grid-cols-[minmax(0,1fr)] gap-3">
               {participants.map(p => {
                 const facts = [p.hand && 'Hand raised', !p.mic && 'Muted', !p.cam && 'Camera off'].filter(Boolean);
                 return (

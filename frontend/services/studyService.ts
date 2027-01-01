@@ -1,4 +1,5 @@
 import { apiFetch } from "./apiClient";
+import { rememberedBy } from "./remembered";
 
 // Study data saved to the account (subjects saved to the account only): flashcard decks with
 // SM-2 review, quizzes scored on the server, weak topics, saved summaries and past papers.
@@ -47,7 +48,9 @@ export const saveDeck = (subjectId: string, title: string, cards: { front: strin
     subject_id: subjectId, title: title.slice(0, 120), cards, source_document_ids: sourceDocumentIds,
   }));
 
-export const listDecks = (subjectId: string) => apiFetch<Deck[]>(`/flashcards/decks?${q({ subject_id: subjectId })}`);
+const decks = rememberedBy((subjectId: string) => apiFetch<Deck[]>(`/flashcards/decks?${q({ subject_id: subjectId })}`), { key: 'decks' });
+export const listDecks = decks.ask;
+export const lastDecks = decks.last;
 
 /** Every card in a deck, due or not, to flip through. */
 export const deckCards = (deckId: string) => apiFetch<{ id: string; front: string; back: string; mastered: boolean }[]>(`/flashcards/decks/${deckId}/cards`);
@@ -92,6 +95,9 @@ export interface QuizSummary {
   source_document_ids?: string[];
 }
 
+/** Mock exams are saved as quizzes; the title tells them apart, so they stay out of the practice quizzes. */
+export const isMockExam = (quiz: { title: string }) => /^mock exam\b/i.test(quiz.title);
+
 export interface QuestionResult {
   question_id: string;
   chosen_index: number | null;
@@ -115,7 +121,9 @@ export const createQuiz = (subjectId: string, text: string, focus: string | unde
     subject_id: subjectId, text: text.slice(0, 60_000), focus: focus?.trim() ? focus.trim().slice(0, 500) : undefined, count: 5, title: title.slice(0, 120), source_document_ids: sourceDocumentIds,
   }));
 
-export const listQuizzes = (subjectId: string) => apiFetch<QuizSummary[]>(`/quiz/quizzes?${q({ subject_id: subjectId })}`);
+const quizzes = rememberedBy((subjectId: string) => apiFetch<QuizSummary[]>(`/quiz/quizzes?${q({ subject_id: subjectId })}`), { key: 'quizzes' });
+export const listQuizzes = quizzes.ask;
+export const lastQuizzes = quizzes.last;
 
 export const getQuiz = (quizId: string) => apiFetch<SavedQuiz>(`/quiz/quizzes/${quizId}`);
 
@@ -136,7 +144,9 @@ export interface WeakTopic {
   last_missed_at: string;
 }
 
-export const listWeakTopics = (subjectId: string) => apiFetch<WeakTopic[]>(`/quiz/weak-topics?${q({ subject_id: subjectId })}`);
+const weakTopics = rememberedBy((subjectId: string) => apiFetch<WeakTopic[]>(`/quiz/weak-topics?${q({ subject_id: subjectId })}`), { key: 'weakTopics' });
+export const listWeakTopics = weakTopics.ask;
+export const lastWeakTopics = weakTopics.last;
 
 export const addWeakTopic = (subjectId: string, topic: string, origin: WeakOrigin, note?: string) =>
   apiFetch<WeakTopic>("/quiz/weak-topics", json("POST", {
@@ -157,15 +167,17 @@ export interface SavedSummary {
   created_at: string;
 }
 
-export const listSummaries = (subjectId: string) => apiFetch<SavedSummary[]>(`/summary/saved?${q({ subject_id: subjectId })}`);
+const summaries = rememberedBy((subjectId: string) => apiFetch<SavedSummary[]>(`/summary/saved?${q({ subject_id: subjectId })}`), { key: 'summaries' });
+export const listSummaries = summaries.ask;
+export const lastSummaries = summaries.last;
 
 export const saveSummary = (subjectId: string, title: string, content: string) =>
   apiFetch<SavedSummary>("/summary/saved", json("POST", { subject_id: subjectId, title: title.slice(0, 160), content }));
 
 /** Summarises documents stored in the library; the summary cites pages and is saved. */
-export const summariseDocuments = (subjectId: string, documentIds: string[], focus?: string) =>
+export const summariseDocuments = (subjectId: string, documentIds: string[], focus?: string, title?: string) =>
   apiFetch<SavedSummary>("/summary/documents", json("POST", {
-    subject_id: subjectId, document_ids: documentIds.slice(0, 10), focus: focus ? focus.slice(0, 500) : null,
+    subject_id: subjectId, document_ids: documentIds, focus: focus ? focus.slice(0, 500) : null, title: title || null,
   }));
 
 export const deleteSummary = (summaryId: string) => apiFetch<void>(`/summary/saved/${summaryId}`, json("DELETE"));
@@ -210,11 +222,15 @@ export const uploadPastPaper = (subjectId: string, year: number, exam: ExamKind,
   return apiFetch<PastPaper>("/exam-guess/papers", { method: "POST", body: form });
 };
 
-export const listPastPapers = (subjectId: string) => apiFetch<PastPaper[]>(`/exam-guess/papers?${q({ subject_id: subjectId })}`);
+const pastPapers = rememberedBy((subjectId: string) => apiFetch<PastPaper[]>(`/exam-guess/papers?${q({ subject_id: subjectId })}`), { key: 'pastPapers' });
+export const listPastPapers = pastPapers.ask;
+export const lastPastPapers = pastPapers.last;
 
 export const deletePastPaper = (paperId: string) => apiFetch<void>(`/exam-guess/papers/${paperId}`, json("DELETE"));
 
-export const fetchPredictions = (subjectId: string) => apiFetch<Predictions>(`/exam-guess/predictions?${q({ subject_id: subjectId })}`);
+const predictions = rememberedBy((subjectId: string) => apiFetch<Predictions>(`/exam-guess/predictions?${q({ subject_id: subjectId })}`), { key: 'predictions' });
+export const fetchPredictions = predictions.ask;
+export const lastPredictions = predictions.last;
 
 /** One predicted topic in full: every past question behind it, newest first. */
 export interface TopicDetail {
@@ -225,6 +241,6 @@ export interface TopicDetail {
 export const fetchTopicDetail = (subjectId: string, rank: number) =>
   apiFetch<TopicDetail>(`/exam-guess/predictions/${rank}?${q({ subject_id: subjectId })}`);
 
-/** "3 Nov, 14:05": when something was saved. */
+/** "3 Nov": the day something was saved. */
 export const savedAt = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });

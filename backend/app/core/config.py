@@ -52,10 +52,10 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = ""
     storage_bucket: str = "intelliprep-files"
 
-    # Abuse protection: AI requests per student per minute, and AI tokens per student per day
-    # (resets at midnight Pakistan time).
+    # Abuse protection: AI requests per student per minute, and US dollars of AI per student per
+    # day (resets at midnight Pakistan time). The amount set in the admin panel comes first.
     ai_requests_per_minute: int = 20
-    ai_daily_token_budget: int = 300_000
+    ai_daily_budget_usd: float = 0.50
     # Scanned pages read with the vision model, per upload.
     ocr_max_pages: int = 60
 
@@ -113,8 +113,11 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5.4-mini"
     # A quicker model for small jobs, such as ranking notes (empty: use OPENAI_MODEL).
     openai_fast_model: str = "gpt-4.1-mini"
-    # Speech to text, for Nova's mic and group voice notes.
+    # Speech to text, for Ollie's mic and group voice notes.
     openai_transcribe_model: str = "gpt-4o-mini-transcribe"
+    # Live calls with Ollie (Realtime API). The mini model is the cheapest; see core/pricing.py.
+    openai_realtime_model: str = "gpt-realtime-2.1-mini"
+    openai_realtime_voice: str = "marin"
     anthropic_api_key: str = ""
     voyage_api_key: str = ""
 

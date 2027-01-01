@@ -41,10 +41,10 @@ export const AccountScreen: React.FC<{ start: AccountView; expired?: boolean; on
         <Logo />
         <Button variant="ghost" icon={ArrowLeft} className="-mr-4" aria-label="Back to home" onClick={onClose}>Home</Button>
       </header>
-      <main ref={page} className="mx-auto grid w-full max-w-[520px] flex-1 grid-cols-[minmax(0,1fr)_auto] content-start gap-x-4 lg:max-w-[1040px] lg:grid-cols-[480px_minmax(0,1fr)] lg:content-center lg:gap-x-16 lg:pb-16">
-        <h1 tabIndex={-1} className="self-end pb-6 text-[34px] outline-none lg:text-[46px]">{COPY[view].title}</h1>
-        <Owl pose={pose} className="h-[104px] self-end lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[340px] lg:justify-self-center" />
-        <Card className="col-span-2 px-6 py-7 lg:col-span-1 lg:row-start-2 lg:p-9">
+      <main ref={page} className="mx-auto grid w-full max-w-[520px] flex-1 grid-cols-[minmax(0,1fr)_auto] content-start gap-x-4 lg:max-w-[880px] lg:grid-cols-[440px_minmax(0,1fr)] lg:content-center lg:gap-x-16 lg:pb-16">
+        <h1 tabIndex={-1} className="self-end pb-5 text-[28px] outline-none lg:text-[34px]">{COPY[view].title}</h1>
+        <Owl pose={pose} className="h-[88px] self-end lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[260px] lg:justify-self-center" />
+        <Card className="col-span-2 lg:col-span-1 lg:row-start-2 lg:p-7">
           {view === 'sent' ? <Sent form={form} /> : <Form form={form} />}
         </Card>
       </main>
@@ -72,7 +72,7 @@ const Form: React.FC<{ form: AccountForm }> = ({ form }) => {
           <Field label={view === 'password' ? 'New password' : 'Password'} hint={newPassword ? 'At least 8 characters' : undefined}>
             <Input type="password" autoComplete={newPassword ? 'new-password' : 'current-password'} minLength={newPassword ? 8 : undefined} value={form.password} onChange={e => form.setPassword(e.target.value)} required />
           </Field>
-          {view === 'login' && <Button variant="ghost" size="sm" className="-mb-2 ml-1 mt-1" disabled={busy} onClick={() => show('reset')}>Forgot password?</Button>}
+          {view === 'login' && <Button variant="ghost" size="sm" className="-mb-2 -ml-3.5 mt-1" disabled={busy} onClick={() => show('reset')}>Forgot password?</Button>}
         </div>
       )}
       {form.needsCheck && <Turnstile key={`${form.checkRound}-${view}`} onToken={form.setCaptcha} className="flex justify-center empty:hidden" />}
@@ -97,7 +97,7 @@ const Sent: React.FC<{ form: AccountForm }> = ({ form: { sentFor, email, show } 
   const address = <strong className="[overflow-wrap:anywhere]">{email.trim()}</strong>;
   return (
     <>
-      <p role="status" className="text-[19px]">
+      <p role="status" className="text-[17px]">
         {sentFor === 'signup' ? <>We sent a confirmation link to {address}. Open it, then log in.</> : <>A reset link is on its way to {address}, if that address has an account.</>}
       </p>
       <p className="mt-3 text-muted">Nothing after a few minutes? Look in your spam folder.</p>

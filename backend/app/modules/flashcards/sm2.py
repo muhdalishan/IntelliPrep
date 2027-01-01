@@ -63,4 +63,3 @@ def review(schedule: Schedule, rating: Rating, today: date) -> Schedule:
 def is_due(schedule: Schedule, today: date) -> bool:
     """A new card (never reviewed) is due immediately."""
     return schedule.next_review is None or schedule.next_review <= today
-

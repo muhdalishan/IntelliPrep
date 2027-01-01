@@ -6,7 +6,7 @@ IntelliPrep turns them into mind maps, summaries, flashcards with spaced repetit
 exams and likely exam topics. Every answer is tracked by topic and chapter, so the app learns where
 you're strong and where you're weak: the My progress page shows your readiness and a study pathway,
 and the next quizzes and papers focus on your weak points. Study alone or with classmates in group chats,
-with video meetings and screen sharing, and with Nova, an assistant you can type or talk to that answers from your own notes. Reminders reach
+with video meetings and screen sharing, and with Ollie, an assistant you can type or talk to that answers from your own notes. Reminders reach
 you in the app, by browser push, email, Telegram, SMS or WhatsApp.
 
 ## Stack
@@ -67,7 +67,7 @@ CI runs both on every pull request.
 
 | Where | Variables |
 |---|---|
-| API (`backend/.env`, Vercel backend project) | `ENVIRONMENT`, `DATABASE_URL`, `SUPABASE_URL`, `CORS_ORIGINS`, `SIGNING_SECRET`, `OPENAI_API_KEY`; `SUPABASE_SERVICE_ROLE_KEY` (files in Storage, account deletion; required on Vercel); `CRON_SECRET` (reminders on Vercel); optional `AI_REQUESTS_PER_MINUTE`, `AI_DAILY_TOKEN_BUDGET`, `OCR_MAX_PAGES`, `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM`, `TWILIO_WHATSAPP_FROM`, `DAILY_API_KEY`, `RESEND_API_KEY`, `EMAIL_FROM`, `SENTRY_DSN`, `YOUTUBE_API_KEY`, `PUBLIC_API_URL` |
+| API (`backend/.env`, Vercel backend project) | `ENVIRONMENT`, `DATABASE_URL`, `SUPABASE_URL`, `CORS_ORIGINS`, `SIGNING_SECRET`, `OPENAI_API_KEY`; `SUPABASE_SERVICE_ROLE_KEY` (files in Storage, account deletion; required on Vercel); `CRON_SECRET` (reminders on Vercel); optional `AI_REQUESTS_PER_MINUTE`, `AI_DAILY_BUDGET_USD`, `OPENAI_REALTIME_MODEL`, `OPENAI_REALTIME_VOICE`, `OCR_MAX_PAGES`, `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM`, `TWILIO_WHATSAPP_FROM`, `DAILY_API_KEY`, `RESEND_API_KEY`, `EMAIL_FROM`, `SENTRY_DSN`, `YOUTUBE_API_KEY`, `PUBLIC_API_URL` |
 | Website (`frontend/.env.local`, Vercel frontend project) | `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`; optional `VITE_SENTRY_DSN`, `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST`, `VITE_TURNSTILE_SITE_KEY` |
 
 Step-by-step setup for every outside service (what to sign up for, which key goes where) is in

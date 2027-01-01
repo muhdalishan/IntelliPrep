@@ -21,7 +21,7 @@ export interface DashboardData {
   quizzes_taken: number;
 }
 
-const dashboard = remembered(() => apiFetch<DashboardData>("/dashboard"));
+const dashboard = remembered(() => apiFetch<DashboardData>("/dashboard"), { key: 'dashboard' });
 export const fetchDashboard = dashboard.ask;
 /** As last read, to show at once while a fresh one comes. */
 export const lastDashboard = dashboard.last;

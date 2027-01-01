@@ -20,12 +20,14 @@ if (mode === 'long') {
 }
 
 const [os, db, la, se] = subjects.map(s => s.id);
+const [exam, homework] = [{ name: 'Exam', color: 'orange' }, { name: 'Homework', color: 'blue' }];
+const TAGS = { 0: [exam], 2: [exam, { name: 'Past papers', color: 'violet' }], 3: [homework], 6: [homework], 8: [exam] };
 let tasks = ['new', 'empty'].includes(mode) ? [] : [
   [os, 'Redo the banker’s algorithm by hand', 'todo'], [os, 'Summarise page replacement', 'todo'], [db, 'Practise BCNF on past paper questions', 'todo'], [la, 'Eigenvalue worksheet, questions 1 to 8', 'todo'], [se, 'Draw the sequence diagram for checkout', 'todo'],
   [os, 'Deadlock conditions with one example each', 'learning'], [db, 'Write five joins without looking', 'learning'], [la, 'Determinants of 3 by 3 matrices', 'learning'],
   [os, 'Round robin Gantt charts', 'practiced'], [db, 'ER diagram for the library case', 'practiced'],
   [os, 'Process states', 'mastered'], [os, 'Threads and processes', 'mastered'], [db, 'Primary and foreign keys', 'mastered'],
-].map(([subject_id, title, status], i) => ({ id: `t${i}`, subject_id, title, status, created_by: 'u-ali' }));
+].map(([subject_id, title, status], i) => ({ id: `t${i}`, subject_id, title, status, tags: TAGS[i] ?? [], created_by: 'u-ali' }));
 if (mode === 'long') tasks[0].title = 'Read the whole of chapter 14 again, then explain two-phase locking, deadlock_detection_with_wait_for_graphs_and_timeouts and recovery in your own words before Thursday’s lab';
 
 const boards = [

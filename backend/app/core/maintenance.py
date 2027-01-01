@@ -1,9 +1,9 @@
 """Housekeeping that runs inside the API process, beside the reminder scheduler.
 
 Every few minutes it picks up uploads whose processing stopped (the server restarted while a
-document or past paper was being read), removes deleted files from Storage and sends the
-weekly progress emails that are due. Each step is safe to run in several processes at once:
-rows are claimed with SKIP LOCKED.
+document or past paper was being read), removes deleted files from Storage, sends the weekly
+progress emails that are due and ends live calls nobody is on any more. Each step is safe to run
+in several processes at once: rows are locked while they change.
 """
 
 import asyncio
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core import files
 from app.modules.documents import ingestion
 from app.modules.exam_guess import processing
+from app.modules.live import sessions as live_sessions
 from app.modules.notifications import weekly
 
 log = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ async def run_once(factory: async_sessionmaker[AsyncSession]) -> dict[str, int]:
         "past_papers": processing.resume_stalled,
         "storage_trash": files.empty_trash,
         "weekly_emails": weekly.send_due,
+        "live_calls": live_sessions.close_stale,
     }
     for name, step in steps.items():
         try:

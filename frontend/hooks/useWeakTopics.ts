@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { usePersistentState } from './usePersistentState';
 import { notify } from '../components/Feedback';
-import { addWeakTopic, clearWeakTopic, listWeakTopics, savedAt, WeakOrigin } from '../services/studyService';
+import { addWeakTopic, clearWeakTopic, lastWeakTopics, listWeakTopics, savedAt, WeakOrigin, WeakTopic } from '../services/studyService';
 
 export interface WeakItem {
   id: string;
@@ -12,26 +12,27 @@ export interface WeakItem {
   misses?: number;
 }
 
+const toItem = (t: WeakTopic): WeakItem => ({
+  id: t.id,
+  name: t.topic,
+  origin: t.origin,
+  date: savedAt(t.last_missed_at),
+  reviewIdea: t.note || '',
+  misses: t.misses,
+});
+
 /**
  * Weak topics for one subject. Subjects saved to the account keep them on the server (quiz
  * attempts add them there too); other subjects keep them in this browser.
  */
 export const useWeakTopics = (subjectId: string, onServer: boolean) => {
   const [local, setLocal] = usePersistentState<WeakItem[]>(`ip_weak_${subjectId}`, () => []);
-  const [remote, setRemote] = useState<WeakItem[]>([]);
+  const [remote, setRemote] = useState<WeakItem[]>(() => (onServer ? lastWeakTopics(subjectId) ?? [] : []).map(toItem));
 
   const refresh = useCallback(async () => {
     if (!onServer) return;
     try {
-      const topics = await listWeakTopics(subjectId);
-      setRemote(topics.map(t => ({
-        id: t.id,
-        name: t.topic,
-        origin: t.origin,
-        date: savedAt(t.last_missed_at),
-        reviewIdea: t.note || 'Ask the tutor for a simple example, then try a quiz on it.',
-        misses: t.misses,
-      })));
+      setRemote((await listWeakTopics(subjectId)).map(toItem));
     } catch {
       // Keeps the last list; actions below show their own errors.
     }

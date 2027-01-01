@@ -1,27 +1,25 @@
-import { BookOpen, CalendarCheck, ClipboardCheck, FileText, LucideIcon, Sparkles } from 'lucide-react';
+import { BookOpen, ClipboardCheck, LucideIcon, Sparkles } from 'lucide-react';
 import { TabType } from '../../types';
 
 export type SubjectTab = TabType | 'studio' | 'papers';
 
 export interface Section {
-  id: 'overview' | 'notes' | 'studio' | 'exams' | 'plan';
+  id: 'overview' | 'studio' | 'exams';
   label: string;
   icon: LucideIcon;
   tabs: { id: SubjectTab; label: string }[];
 }
 
 /**
- * The subject's 5 clean, full-width sections:
+ * The subject's 3 sections:
  * - Overview: familiar home summary, topics, timetable
- * - Notes: pure course uploads/sources + cited Ask your notes ONLY
- * - Studio: unified AI learning lab (Summary, Flashcards, Practice Quiz, Mind Map, Diagram, Videos) + Library
+ * - Studio: the notes, every tool that makes something from them, and what was made. Asking the notes opens from here
  * - Exams: Mock exams, Past papers, Likely topics, Weak topics
- * - Plan: Tasks, Reminders, Board (always accessible)
+ * Its tasks, reminders and boards are in the planner.
  */
 export const SUBJECT_SECTIONS: Section[] = [
   { id: 'overview', label: 'Overview', icon: BookOpen, tabs: [{ id: 'overview', label: 'Overview' }] },
-  { id: 'notes', label: 'Notes', icon: FileText, tabs: [{ id: 'upload', label: 'Notes' }] },
-  { id: 'studio', label: 'Studio', icon: Sparkles, tabs: [{ id: 'studio', label: 'Studio' }] },
+  { id: 'studio', label: 'Studio', icon: Sparkles, tabs: [{ id: 'studio', label: 'Studio' }, { id: 'upload', label: 'Notes' }] },
   {
     id: 'exams',
     label: 'Exams',
@@ -33,17 +31,4 @@ export const SUBJECT_SECTIONS: Section[] = [
       { id: 'weak-topics', label: 'Weak topics' },
     ],
   },
-  {
-    id: 'plan',
-    label: 'Plan',
-    icon: CalendarCheck,
-    tabs: [
-      { id: 'kanban', label: 'Tasks' },
-      { id: 'reminders', label: 'Reminders' },
-      { id: 'moodboard', label: 'Board' },
-    ],
-  },
 ];
-
-/** Backwards-compatible helper for any existing importer. */
-export const sectionsFor = (_withBoards?: boolean): Section[] => SUBJECT_SECTIONS;

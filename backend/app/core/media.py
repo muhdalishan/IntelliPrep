@@ -1,4 +1,4 @@
-"""Recognising lecture recordings by their content, with the file name as a tie-breaker."""
+"""Recognising pictures and lecture recordings by their content, not their name."""
 
 AUDIO_SUFFIXES = {
     ".mp3": "audio/mpeg",
@@ -25,4 +25,15 @@ def audio_type(data: bytes, filename: str) -> str | None:
         return "audio/webm"
     if head[4:8] == b"ftyp":  # MP4 family: only when named as audio or a recording
         return AUDIO_SUFFIXES.get(name[name.rfind(".") :]) if "." in name else None
+    return None
+
+
+def image_type(data: bytes) -> str | None:
+    """The image's MIME type from its first bytes, or None if it isn't a supported image."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
     return None

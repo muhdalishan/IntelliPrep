@@ -6,8 +6,8 @@ import { isAccountSubjectId } from '../../services/workspaceService';
 import { read, remember } from './words';
 
 /** The student's own boards for everything, or any one subject's. */
-export const Boards: React.FC<{ subjects: SubjectSummary[] }> = ({ subjects }) => {
-  const [chosen, setChosen] = useState(() => read('ip_planner_board', 'mine'));
+export const Boards: React.FC<{ subjects: SubjectSummary[]; /** Opened first, when a link asks for one subject's boards. */ first?: string }> = ({ subjects, first }) => {
+  const [chosen, setChosen] = useState(() => first ?? read('ip_planner_board', 'mine'));
   const field = useId();
   const subject = subjects.find(s => s.id === chosen);
   const shared = Boolean(subject && isAccountSubjectId(subject.id));

@@ -16,14 +16,14 @@ const TYPING_EVERY_MS = 2500;
 const SAVED_IN = { deck: 'Flashcards', quiz: 'Practice', summary: 'Summaries', document: 'Notes' };
 
 /** Someone is in a meeting: who, and the way in. */
-const MeetingTube: React.FC<{ names: string[]; onJoin: () => void }> = ({ names, onJoin }) => (
-  <div className="flex items-center gap-3 rounded-full bg-tube p-2 text-white lg:gap-4 lg:p-2.5">
-    <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded-full bg-here" />
-    <p className="min-w-0 flex-1 leading-tight">
-      <span className="block truncate font-medium">Meeting in progress</span>
-      <span className="block truncate text-[15px] text-soft">{names.slice(0, 3).join(', ')}{names.length > 3 && ` and ${names.length - 3} more`}</span>
+const MeetingBar: React.FC<{ names: string[]; onJoin: () => void }> = ({ names, onJoin }) => (
+  <div className="flex items-center gap-3 rounded-card bg-wash py-2 pl-4 pr-2">
+    <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full bg-here" />
+    <p className="min-w-0 flex-1 truncate">
+      <span className="font-medium">Meeting in progress</span>
+      <span className="ml-2 text-[15px] text-muted">{names.slice(0, 3).join(', ')}{names.length > 3 && ` and ${names.length - 3} more`}</span>
     </p>
-    <Button variant="onTube" onClick={onJoin}>Join</Button>
+    <Button size="sm" onClick={onJoin}>Join</Button>
   </div>
 );
 
@@ -78,7 +78,7 @@ export const GroupChat: React.FC<GroupChatProps> = ({ group, room, me, mySubject
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
       onDrop={e => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) files.add(e.dataTransfer.files); }}
     >
-      {live.call.active && !meeting && <div className="shrink-0 p-2 lg:p-4 lg:pb-0"><MeetingTube names={live.call.participants.map(p => firstName(p.name))} onJoin={onMeet} /></div>}
+      {live.call.active && !meeting && <div className="shrink-0 p-2 lg:p-4 lg:pb-0"><MeetingBar names={live.call.participants.map(p => firstName(p.name))} onJoin={onMeet} /></div>}
 
       <MessageList
         group={group}
@@ -87,6 +87,8 @@ export const GroupChat: React.FC<GroupChatProps> = ({ group, room, me, mySubject
         onReact={room.react}
         onReply={message => { setReplyTo(message); input.current?.focus(); }}
         onDelete={remove}
+        onResend={message => room.resend(message.local!)}
+        onDiscard={message => room.discard(message.local!)}
         onOpenFile={(_, file) => setViewing(file)}
         onOpenResource={message => setOpen({ resource: message.resource!, from: message.user_id === me ? 'you' : message.author })}
         onSave={(message, title, file) => setSaving({ message, title, file })}
@@ -99,14 +101,14 @@ export const GroupChat: React.FC<GroupChatProps> = ({ group, room, me, mySubject
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
         files={files}
-        onSend={(text, picked) => room.send(text, picked, replyTo?.id)}
+        onSend={(text, picked) => room.send(text, picked, replyTo)}
         onShare={() => setSharing(true)}
         onTyping={noteTyping}
       />
 
       {dragging && (
-        <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-panel bg-panel/95 p-8 text-center shadow-[inset_0_0_0_4px_rgb(var(--here))]">
-          <p className="text-[25px] font-medium">Drop files to share with {group.name}</p>
+        <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-panel bg-panel/95 p-8 text-center shadow-[inset_0_0_0_2px_rgb(var(--hereink))]">
+          <p className="text-[20px] font-medium">Drop files to share with {group.name}</p>
         </div>
       )}
 

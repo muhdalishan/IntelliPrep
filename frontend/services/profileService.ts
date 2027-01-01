@@ -16,6 +16,7 @@ export const PROFILE_CHANGED = "profile-changed";
 
 const remember = (profile: Profile) => {
   if (profile.full_name.trim()) localStorage.setItem("userName", profile.full_name.trim());
+  if (profile.email) localStorage.setItem("userEmail", profile.email);
   if (profile.avatar_url) localStorage.setItem("profilePic", profile.avatar_url);
   else localStorage.removeItem("profilePic");
   localStorage.setItem("goal_days", String(profile.study_goal_days));

@@ -7,7 +7,7 @@ import { useQuietOwl } from '../hooks/useQuietOwl';
 import { LoadState, SavedPanel, SavedRow } from './study/SavedPanel';
 import { StepTube } from './study/StepTube';
 import { useStartInView } from './study/useStartInView';
-import { AttemptResult, deleteQuiz, getQuiz, listQuizzes, QuizSummary, SavedQuiz, savedAt, submitAttempt } from '../services/studyService';
+import { AttemptResult, deleteQuiz, getQuiz, isMockExam, lastQuizzes, listQuizzes, QuizSummary, SavedQuiz, savedAt, submitAttempt } from '../services/studyService';
 
 /**
  * Takes a quiz saved to the account. The server keeps the answers until the attempt is
@@ -61,13 +61,13 @@ export const SavedQuizRunner: React.FC<{
 
   return (
     <Card>
-      <div ref={top} className="[container-type:inline-size]">
-        <div className="mb-5 flex items-center justify-between gap-4">
+      <div ref={top}>
+        <div className="mb-3 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="font-medium">Question {index + 1} of {questions.length}</p>
+            <p>Question {index + 1} of {questions.length}</p>
             <p className="truncate text-[15px] text-muted">{quiz.title}</p>
           </div>
-          <Button variant="secondary" size="sm" onClick={onExit}>Exit</Button>
+          <Button variant="ghost" size="sm" className="-mr-3.5 -mt-1" onClick={onExit}>Exit</Button>
         </div>
         <StepTube
           label="Questions"
@@ -77,13 +77,13 @@ export const SavedQuizRunner: React.FC<{
             return { state: i === index ? 'now' : answered ? 'done' : 'ahead', label: `Question ${i + 1}${answered ? ', answered' : ''}`, content: i + 1 };
           })}
         />
-        <div className="py-8 lg:py-8" aria-live="polite">
-          {index === 0 && (quiz.focused_on?.length ?? 0) > 0 && <p className="mb-3 text-muted">On your weak points: {quiz.focused_on!.join(', ')}</p>}
-          <h2 className="max-w-[24em] text-[26px] leading-[1.15] tracking-[-.02em] [overflow-wrap:anywhere] lg:text-[38px]">{question.question}</h2>
+        <div className="pb-5 pt-7" aria-live="polite">
+          {index === 0 && (quiz.focused_on?.length ?? 0) > 0 && <p className="mb-2 text-[15px] text-muted">On your weak points{quiz.focused_on!.join() !== quiz.title && `: ${quiz.focused_on!.join(', ')}`}</p>}
+          <h2 className="max-w-[32em] text-[22px] leading-[1.3] [overflow-wrap:anywhere] lg:text-[24px]">{question.question}</h2>
         </div>
         <AnswerOptions key={question.id} select options={question.options} chosen={chosen ?? null} onChoose={i => setAnswers(a => ({ ...a, [question.id]: i }))} />
-        <div className="mt-6 flex items-center justify-between gap-3">
-          <Button variant="secondary" disabled={index === 0} onClick={() => setIndex(i => i - 1)}>Back</Button>
+        <div className="mt-6 flex max-w-[46em] items-center justify-between gap-3">
+          <Button variant="ghost" className="-ml-4" disabled={index === 0} onClick={() => setIndex(i => i - 1)}>Back</Button>
           <p className="hidden text-[15px] text-muted sm:block">Answers are shown when you finish</p>
           {last
             ? <Button isLoading={submitting} onClick={submit}>{skipped ? `Finish (${skipped} skipped)` : 'Finish quiz'}</Button>
@@ -100,12 +100,12 @@ export const SavedQuizList: React.FC<{
   refreshKey: number;
   onOpen: (quiz: SavedQuiz) => void;
 }> = ({ subjectId, refreshKey, onOpen }) => {
-  const [quizzes, setQuizzes] = useState<QuizSummary[]>([]);
-  const [state, setState] = useState<LoadState>('loading');
+  const [quizzes, setQuizzes] = useState<QuizSummary[]>(() => (lastQuizzes(subjectId) ?? []).filter(q => !isMockExam(q)));
+  const [state, setState] = useState<LoadState>(() => (lastQuizzes(subjectId) ? 'ready' : 'loading'));
   const [opening, setOpening] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    listQuizzes(subjectId).then(list => { setQuizzes(list); setState('ready'); }).catch(() => setState('failed'));
+    listQuizzes(subjectId).then(list => { setQuizzes(list.filter(q => !isMockExam(q))); setState('ready'); }).catch(() => setState('failed'));
   }, [subjectId]);
   useEffect(() => { load(); }, [load, refreshKey]);
 
@@ -137,12 +137,11 @@ export const SavedQuizList: React.FC<{
   };
 
   return (
-    <SavedPanel title="Saved quizzes" state={state} empty="Quizzes you make are kept here to retake" onRetry={load}>
+    <SavedPanel title="Your quizzes" state={state} onRetry={load}>
       {quizzes.map(quiz => (
-        <SavedRow key={quiz.id} title={quiz.title} onDelete={() => remove(quiz)}
-          note={`${quiz.attempts === 0 ? 'Not taken yet' : `Best ${quiz.best_score}/${quiz.question_count}, last ${quiz.last_score}/${quiz.question_count}`}, ${savedAt(quiz.created_at)}`}>
-          <Button size="sm" variant="secondary" isLoading={opening === quiz.id} onClick={() => open(quiz.id)}>{quiz.attempts === 0 ? 'Start' : 'Retake'}</Button>
-        </SavedRow>
+        <SavedRow key={quiz.id} title={quiz.title} onDelete={() => remove(quiz)} action={quiz.attempts === 0 ? 'Start' : 'Retake'}
+          onOpen={() => { void open(quiz.id); }} opening={opening === quiz.id}
+          note={`${quiz.attempts === 0 ? 'Not taken yet' : `Best ${quiz.best_score}/${quiz.question_count}`}, ${savedAt(quiz.created_at)}`} />
       ))}
     </SavedPanel>
   );

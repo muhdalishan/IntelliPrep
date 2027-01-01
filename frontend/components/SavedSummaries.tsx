@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Button } from './UIComponents';
 import { confirmAction, notify } from './Feedback';
 import { LoadState, SavedPanel, SavedRow } from './study/SavedPanel';
-import { deleteSummary, listSummaries, SavedSummary, savedAt } from '../services/studyService';
+import { deleteSummary, lastSummaries, listSummaries, SavedSummary, savedAt } from '../services/studyService';
 
 /** Summaries saved to the account for this subject. */
 export const SavedSummaries: React.FC<{
@@ -10,8 +9,8 @@ export const SavedSummaries: React.FC<{
   refreshKey: number;
   onOpen: (summary: SavedSummary) => void;
 }> = ({ subjectId, refreshKey, onOpen }) => {
-  const [summaries, setSummaries] = useState<SavedSummary[]>([]);
-  const [state, setState] = useState<LoadState>('loading');
+  const [summaries, setSummaries] = useState<SavedSummary[]>(() => lastSummaries(subjectId) ?? []);
+  const [state, setState] = useState<LoadState>(() => (lastSummaries(subjectId) ? 'ready' : 'loading'));
 
   const load = useCallback(() => {
     listSummaries(subjectId).then(list => { setSummaries(list); setState('ready'); }).catch(() => setState('failed'));
@@ -35,12 +34,10 @@ export const SavedSummaries: React.FC<{
   };
 
   return (
-    <SavedPanel title="Your summaries" state={state} empty="Summaries you make are kept here" onRetry={load}>
+    <SavedPanel title="Your summaries" state={state} onRetry={load}>
       {summaries.map(summary => (
-        <SavedRow key={summary.id} title={summary.title} onDelete={() => remove(summary)}
-          note={`${summary.cites_pages ? 'Cites pages, ' : ''}${savedAt(summary.created_at)}`}>
-          <Button variant="secondary" size="sm" onClick={() => onOpen(summary)} aria-label={`Read ${summary.title}`}>Read</Button>
-        </SavedRow>
+        <SavedRow key={summary.id} title={summary.title} onDelete={() => remove(summary)} action="Read" onOpen={() => onOpen(summary)}
+          note={`${summary.cites_pages ? 'Cites pages, ' : ''}${savedAt(summary.created_at)}`} />
       ))}
     </SavedPanel>
   );

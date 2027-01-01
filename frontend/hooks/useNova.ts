@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { askNotificationPermission, describeAction, loadChat, Message, newId, Offer, Receipt, STORE_KEY } from '../components/nova/model';
+import { ASSISTANT, assistantName as savedName } from '../services/assistantName';
+import { askNotificationPermission, describeAction, loadChat, Message, newId, Offer, Receipt, saveChat } from '../components/nova/model';
 import { CommandResult, loadSubjects, runActions, streamCommand } from '../services/assistantService';
 import { fetchInbox, markSeen } from '../services/reminderService';
 import { allReminders, markReminderFired } from '../services/studyStore';
@@ -9,8 +10,9 @@ import { useDictation } from './useDictation';
 
 /**
  * The one assistant: a study tutor who also saves notes, sets reminders, adds tasks, records exam
- * dates and opens sections, and suggests those when it notices something worth keeping. The mic
- * only turns speech into text and sends it: the owner had spoken replies and the wake word removed.
+ * dates and opens sections, and suggests those when it notices something worth keeping. The mic in
+ * the message box only turns speech into text and sends it. Ollie answers aloud only in a live talk
+ * (useLive), which the student starts; there is no wake word.
  */
 export const useNova = () => {
   const navigate = useNavigate();
@@ -28,24 +30,20 @@ export const useNova = () => {
   const subjectName = currentSubjectId
     ? loadSubjects().find(s => s.id === currentSubjectId)?.name ?? accountNames[currentSubjectId]
     : undefined;
-  const [name, setName] = useState(() => localStorage.getItem('nova_name') || 'Nova');
-  const [showSettings, setShowSettings] = useState(false);
+  const [name, setName] = useState(() => savedName());
   const [thinking, setThinking] = useState(false);
   const [messages, setMessages] = useState<Message[]>(loadChat);
   const [notice, setNotice] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
-  const assistantName = name.trim() || 'Nova';
+  const assistantName = name.trim() || ASSISTANT;
 
-  useEffect(() => { localStorage.setItem('nova_name', name); }, [name]);
-  useEffect(() => {
-    try { sessionStorage.setItem(STORE_KEY, JSON.stringify(messages.slice(-40))); } catch { /* storage full */ }
-  }, [messages]);
+  useEffect(() => { saveChat(messages); }, [messages]);
 
   // The Settings page changes the name; follow along.
   useEffect(() => {
     const sync = () => {
-      setName(localStorage.getItem('nova_name') || 'Nova');
+      setName(savedName());
     };
     window.addEventListener('nova-settings', sync);
     return () => window.removeEventListener('nova-settings', sync);
@@ -56,7 +54,6 @@ export const useNova = () => {
     const open = (event: Event) => {
       const message = (event as CustomEvent<{ message?: string }>).detail?.message;
       setIsOpen(true);
-      setShowSettings(false);
       if (message) setTyped(message);
     };
     window.addEventListener('open-tutor', open);
@@ -69,7 +66,6 @@ export const useNova = () => {
   accountNamesRef.current = accountNames;
   const handleCommand = useCallback(async (text: string) => {
     setIsOpen(true);
-    setShowSettings(false);
     setThinking(true);
     setNotice(null);
     setMessages(m => [...m, { id: newId(), role: 'user', text }]);
@@ -162,7 +158,7 @@ export const useNova = () => {
   const dictation = useDictation(said => send(`${typed} ${said}`), setNotice);
   const { cancel: stopDictating } = dictation;
   // The mic never stays on behind a closed panel or the settings.
-  useEffect(() => { if (!isOpen || showSettings) stopDictating(); }, [isOpen, showSettings, stopDictating]);
+  useEffect(() => { if (!isOpen) stopDictating(); }, [isOpen, stopDictating]);
 
   const acceptOffer = async (messageId: string, offer: Offer) => {
     const mark = (status: Offer['status']) =>
@@ -190,13 +186,20 @@ export const useNova = () => {
 
   const saveChatAsNote = () => send('Turn our conversation so far into clear study notes and save them as a note.');
 
+  /** What Ollie said aloud joins the chat, to be read again. Saved here too, as Ollie may be closing. */
+  const addSpoken = useCallback((answers: string[]) => {
+    const next = [...messagesRef.current, ...answers.map(text => ({ id: newId(), role: 'assistant' as const, text, receipts: [] }))].slice(-40);
+    saveChat(next);
+    setMessages(next);
+  }, []);
+
   const listening = dictation.state === 'listening';
   const newChat = () => { setMessages([]); setNotice(null); dictation.cancel(); };
 
   return {
-    name, setName, isOpen, setIsOpen, showSettings, setShowSettings,
+    name, isOpen, setIsOpen,
     thinking, messages, notice, setNotice, typed, setTyped, copied, subjectName, currentSubjectId, accountNames,
-    dictation, listening, send, acceptOffer, dismissOffer, copyMessage, saveChatAsNote, newChat,
+    dictation, listening, send, acceptOffer, dismissOffer, copyMessage, saveChatAsNote, newChat, addSpoken,
   };
 };
 

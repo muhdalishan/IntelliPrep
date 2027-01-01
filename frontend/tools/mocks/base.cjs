@@ -57,7 +57,7 @@ module.exports = {
     'PATCH /auth/me': ({ body }) => ({ id: 'u-ali', email: 'ali@example.com', full_name: 'Ali Raza', avatar_url: null, study_goal_days: 5, ...body }),
     'GET /auth/dev-session': { current: { key: 'ali', name: 'Ali Raza' }, students: [{ key: 'ali', name: 'Ali Raza' }, { key: 'sara', name: 'Sara Khan' }, { key: 'hamza', name: 'Hamza Tariq' }] },
     'GET /admin/access': { admin: false },
-    'GET /auth/ai-allowance': { used: 28, budget: 100, left: .72 },
+    'GET /auth/ai-allowance': { used_usd: .14, budget_usd: .5, bonus_usd: 0, left: .72, paused: false },
     'GET /workspace/subjects': SUBJECTS,
     'GET /mastery/overview': ({ url }) => ({ subjects: MASTERY.filter(m => !url.searchParams.get('subject_id') || m.subject_id === url.searchParams.get('subject_id')) }),
     'GET /dashboard': {

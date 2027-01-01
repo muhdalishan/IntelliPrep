@@ -1,4 +1,5 @@
 import React from 'react';
+import { X } from 'lucide-react';
 import { cn } from '../UIComponents';
 
 export interface Step {
@@ -6,34 +7,36 @@ export interface Step {
   state: 'done' | 'now' | 'ahead' | 'missed';
   /** What a screen reader says, for example "Question 3, answered". */
   label: string;
+  /** An icon here takes the dot's place. Numbers aren't drawn: the label says them. */
   content?: React.ReactNode;
 }
 
-const LOOK = {
-  done: 'bg-done text-on',
-  now: 'scale-[1.18] bg-here font-medium text-on shadow-[0_0_0_6px_rgb(var(--tube))]',
-  ahead: 'text-soft shadow-[inset_0_0_0_3px_rgb(var(--hollow))]',
-  missed: 'bg-here text-on',
+const DOT = {
+  done: 'h-2.5 w-2.5 bg-ink',
+  now: 'h-3 w-3 bg-here',
+  ahead: 'h-2.5 w-2.5 shadow-[inset_0_0_0_1.5px_rgb(var(--hollow))]',
 };
-// With many steps on a phone the circles are small and close, so the current one can't grow over its neighbours.
-const CROWD = 8;
-const CROWDED = 'max-sm:text-[14px] max-sm:shadow-none max-sm:scale-110';
-const CROWDED_RING = 'max-sm:text-[14px] max-sm:shadow-[inset_0_0_0_2px_rgb(var(--hollow))]';
 
-const CIRCLE = 'grid aspect-square w-full place-items-center rounded-full text-[17px] tabular-nums transition-[background-color,color,transform] duration-200 ease-settle';
-
-/** Equal steps as circles along one tube: quiz questions, cards due, papers read. */
-export const StepTube: React.FC<{ steps: Step[]; label: string; onPick?: (index: number) => void; className?: string }> = ({ steps, label, onPick, className }) => {
-  const look = (state: Step['state']) => cn(CIRCLE, LOOK[state], steps.length > CROWD && (state === 'now' ? CROWDED : state === 'ahead' ? CROWDED_RING : 'max-sm:text-[14px]'));
-  return (
-    <ol aria-label={label} className={cn('flex min-h-14 items-center justify-between gap-1 rounded-full bg-tube p-1.5', className)}>
-      {steps.map(({ state, label: name, content }, i) => (
-        <li key={i} className="w-11 min-w-0" aria-current={state === 'now' ? 'step' : undefined}>
-          {onPick
-            ? <button type="button" aria-label={name} onClick={() => onPick(i)} className={cn(look(state), 'focus-visible:outline-white', state === 'ahead' && 'hover:text-white')}>{content}</button>
-            : <span className={look(state)}><span className="sr-only">{name}</span><span aria-hidden="true">{content}</span></span>}
-        </li>
-      ))}
-    </ol>
-  );
+const Mark: React.FC<{ step: Step }> = ({ step: { state, content } }) => {
+  if (state === 'missed') return <X aria-hidden="true" className="h-3.5 w-3.5 text-hereink" strokeWidth={2.5} />;
+  if (state !== 'now' && React.isValidElement(content)) return <span aria-hidden="true" className="grid h-6 w-6 place-items-center">{content}</span>;
+  return <span aria-hidden="true" className={cn('rounded-full', DOT[state])} />;
 };
+
+// The widest a step gets. Past that a short quiz would be a few dots lost on a long line.
+const STEP_WIDTH = 48;
+const SPOT = 'grid h-7 w-6 shrink-0 place-items-center rounded-item';
+
+/** Equal steps as small dots on a thin line: quiz questions, cards due, papers read. Many steps wrap. */
+export const StepTube: React.FC<{ steps: Step[]; label: string; onPick?: (index: number) => void; className?: string }> = ({ steps, label, onPick, className }) => (
+  <ol aria-label={label} style={{ maxWidth: steps.length * STEP_WIDTH }} className={cn('-ml-[7px] grid w-full grid-cols-[repeat(auto-fit,minmax(28px,1fr))]', className)}>
+    {steps.map((step, i) => (
+      <li key={i} className="flex min-w-0 items-center" aria-current={step.state === 'now' ? 'step' : undefined}>
+        {onPick
+          ? <button type="button" aria-label={step.label} title={step.label} onClick={() => onPick(i)} className={cn(SPOT, 'transition-colors duration-150 hover:bg-wash')}><Mark step={step} /></button>
+          : <span className={SPOT} title={step.label}><span className="sr-only">{step.label}</span><Mark step={step} /></span>}
+        {i < steps.length - 1 && <span aria-hidden="true" className="-mx-1 h-0.5 flex-1 bg-hollow/40" />}
+      </li>
+    ))}
+  </ol>
+);

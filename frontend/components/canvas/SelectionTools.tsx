@@ -1,8 +1,9 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowUpToLine, Bold, ChevronDown, Copy, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Bold, ChevronDown, Copy, Trash2, Type } from 'lucide-react';
+import { RowMenu } from '../RowMenu';
 import { clamp, Frame, FRAMES, Item, Rect, round, STICKY_TEXT_SIZES, TEXT_SIZES } from './model';
-import { Gap, Swatches, ToolButton, ToolTube, ToolWord } from './BoardTools';
-import { HAND_FONT, HIGHLIGHT_COLORS, INK_COLORS, STICKY_COLORS } from './palette';
+import { Gap, Swatches, ToolButton, ToolBar, ToolWord } from './BoardTools';
+import { HIGHLIGHT_COLORS, INK_COLORS, STICKY_COLORS } from './palette';
 import { SetPrefs } from './prefs';
 import { BoardEditor } from './useBoardEditor';
 import { toolsHeight } from './useCamera';
@@ -22,7 +23,7 @@ const reframe = (item: Item, frame: Frame): Item => {
   return { ...item, frame, w: square ?? item.w, h: round(square ?? Math.max(24, h)) };
 };
 
-/** What can be done with the selected items, in a tube above or below them. `box` is on screen. */
+/** What can be done with the selected items, in a bar above or below them. `box` is on screen. */
 export const SelectionTools: React.FC<{ editor: BoardEditor; box: Rect; board: { width: number; height: number }; setPrefs: SetPrefs }> = ({ editor, box, board, setPrefs }) => {
   const { selected, updateSelected, reorder, duplicate, deleteSelected } = editor;
   const [{ width, height }, setSize] = useState({ width: 0, height: 56 });
@@ -40,6 +41,8 @@ export const SelectionTools: React.FC<{ editor: BoardEditor; box: Rect; board: {
   const colour = 'color' in first ? first.color : undefined;
   const recolour = (value: string) => updateSelected(i => (i.type === 'image' ? i : { ...i, color: value }));
 
+  const switchLettering = () => updateSelected(i => (i.type === 'sticky' || i.type === 'text' ? { ...i, font: i.font === 'hand' ? 'sans' : 'hand' } : i));
+
   const top = toolsHeight(board.width);
   const above = box.y - height - 16;
   return (
@@ -51,16 +54,12 @@ export const SelectionTools: React.FC<{ editor: BoardEditor; box: Rect; board: {
         top: clamp(above >= top ? above : box.y + box.h + 16, top, Math.max(top, board.height - height - 72)),
       }}
     >
-      <ToolTube role="toolbar" aria-label="Selected items" className="max-sm:flex-wrap max-sm:justify-center max-sm:rounded-[28px]">
+      <ToolBar role="toolbar" aria-label="Selected items" className="overflow-visible max-sm:flex-wrap max-sm:justify-center max-sm:rounded-[24px]">
         {all('sticky') && <><Swatches colours={STICKY_COLORS} value={colour} onPick={value => { recolour(value); setPrefs(p => ({ ...p, sticky: value })); }} /><Gap /></>}
         {(inked || highlights) && <><Swatches colours={highlights ? HIGHLIGHT_COLORS : INK_COLORS} value={colour} onPick={recolour} /><Gap /></>}
         {written && (
           <>
-            <ToolWord title="Handwriting or print" style={written.font === 'hand' ? undefined : { fontFamily: HAND_FONT }}
-              onClick={() => updateSelected(i => (i.type === 'sticky' || i.type === 'text' ? { ...i, font: i.font === 'hand' ? 'sans' : 'hand' } as Item : i))}>
-              {written.font === 'hand' ? 'Print' : 'Handwriting'}
-            </ToolWord>
-            <ToolWord title="Text size" aria-label="Change text size" className="min-w-11"
+            <ToolWord title="Text size" aria-label="Change text size" className="min-w-10"
               onClick={() => updateSelected(i => (i.type === 'text' ? { ...i, fontSize: nextSize(TEXT_SIZES, i.fontSize) } : i.type === 'sticky' ? { ...i, fontSize: nextSize(STICKY_TEXT_SIZES, i.fontSize ?? 18) } : i))}>
               {written.type === 'text' ? sizeName(TEXT_SIZES, written.fontSize) : sizeName(STICKY_TEXT_SIZES, written.fontSize ?? 18)}
             </ToolWord>
@@ -73,17 +72,20 @@ export const SelectionTools: React.FC<{ editor: BoardEditor; box: Rect; board: {
         {all('image') && first.type === 'image' && (
           <span className="relative shrink-0">
             <select aria-label="Frame" value={first.frame} onChange={e => { const frame = e.target.value as Frame; updateSelected(i => reframe(i, frame)); }}
-              className="h-11 cursor-pointer appearance-none rounded-full bg-tube pl-3.5 pr-9 text-[16px] text-soft outline-offset-[-3px] hover:text-white">
+              className="h-[var(--control)] cursor-pointer appearance-none rounded-full bg-panel pl-3 pr-8 text-[15px] text-muted outline-offset-[-3px] hover:text-ink">
               {FRAMES.map(f => <option key={f.value} value={f.value}>{f.name}</option>)}
             </select>
-            <ChevronDown className="pointer-events-none absolute right-3 top-3.5 h-4 w-4 text-soft" strokeWidth={1.75} />
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" strokeWidth={1.75} />
           </span>
         )}
-        <ToolButton label="Bring to front" icon={ArrowUpToLine} onClick={() => reorder(true)} />
-        <ToolButton label="Send to back" icon={ArrowDownToLine} onClick={() => reorder(false)} />
-        <ToolButton label="Duplicate" shortcut="Ctrl+D" icon={Copy} onClick={() => duplicate()} />
         <ToolButton label="Delete" shortcut="Delete" icon={Trash2} onClick={deleteSelected} />
-      </ToolTube>
+        <RowMenu label="More for the selected items" className="[&>button]:h-[var(--control)] [&>button]:w-[var(--control)]" items={[
+          ...(written ? [{ label: written.font === 'hand' ? 'Print lettering' : 'Handwriting', icon: Type, onSelect: switchLettering }] : []),
+          { label: 'Duplicate', icon: Copy, onSelect: () => duplicate() },
+          { label: 'Bring to front', icon: ArrowUpToLine, onSelect: () => reorder(true) },
+          { label: 'Send to back', icon: ArrowDownToLine, onSelect: () => reorder(false) },
+        ]} />
+      </ToolBar>
     </div>
   );
 };

@@ -1,15 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Camera,
-  FileText,
-  HelpCircle,
-  Layers,
-  Network,
-  PlaySquare,
-  Trash2,
-} from 'lucide-react';
+import { FileText, Layers, ListChecks, LucideIcon, Network, PlaySquare } from 'lucide-react';
 import { confirmAction, notify } from '../../components/Feedback';
-import { Button, Card, cn, IconButton, Input } from '../../components/UIComponents';
+import { SavedRow } from '../../components/study/SavedPanel';
+import { ToolTile } from '../../components/study/ToolTile';
+import { Button, Card, cn, TabBar } from '../../components/UIComponents';
 import { apiFetch } from '../../services/apiClient';
 import { StoredDocument } from '../../services/documentService';
 import {
@@ -18,7 +12,11 @@ import {
   deleteQuiz,
   deleteSummary,
   getQuiz,
+  isMockExam,
   listDecks,
+  lastDecks,
+  lastQuizzes,
+  lastSummaries,
   listQuizzes,
   listSummaries,
   QuizSummary,
@@ -26,14 +24,34 @@ import {
   SavedQuiz,
   SavedSummary,
 } from '../../services/studyService';
-import { SavedExplanation } from '../../components/study/Explanation';
+import { AddNotes } from './AddNotes';
+import { SourceSelection, SourcesPane } from './SourcesPane';
 import { Cards } from './useCards';
 import { Material } from './useMaterial';
 import { Quiz } from './useQuiz';
 import { SummariesState } from './useSummaries';
 
-export type StudioTool = 'summary' | 'flashcards' | 'quiz' | 'mindmap' | 'diagrams' | 'videos';
-type LibraryFilter = 'all' | 'summary' | 'deck' | 'quiz' | 'diagram';
+export type StudioTool = 'summary' | 'flashcards' | 'quiz' | 'mindmap' | 'videos';
+type Kind = 'summary' | 'deck' | 'quiz';
+type LibraryFilter = 'all' | Kind;
+
+interface Entry {
+  key: string;
+  kind: Kind;
+  title: string;
+  meta: string;
+  provenance: string | null;
+  sortKey: number;
+  onOpen: () => void;
+  onDelete?: () => void;
+}
+
+const KIND: Record<Kind, string> = { summary: 'Summary', deck: 'Flashcards', quiz: 'Quiz' };
+const FILTERS: { id: LibraryFilter; label: string }[] = [
+  { id: 'all', label: 'All' }, { id: 'summary', label: 'Summaries' }, { id: 'deck', label: 'Flashcards' }, { id: 'quiz', label: 'Quizzes' },
+];
+/** How much of the library shows before asking for all of it. */
+const FIRST = 5;
 
 let videosEnabledPromise: Promise<boolean> | null = null;
 const checkVideosEnabled = () => {
@@ -54,11 +72,6 @@ const provenanceLabel = (ids: string[] | undefined, documents: StoredDocument[])
   return `from ${known.length} source${known.length === 1 ? '' : 's'} (+${missing} deleted)`;
 };
 
-const readLocalDiagrams = (subjectId: string): SavedExplanation[] => {
-  try { return JSON.parse(localStorage.getItem(`ip_diagrams_${subjectId}`) || '[]'); }
-  catch { return []; }
-};
-
 interface StudioPaneProps {
   subjectId: string;
   onAccount: boolean;
@@ -67,18 +80,15 @@ interface StudioPaneProps {
   cards: Cards;
   quiz: Quiz;
   onOpenTool: (tool: StudioTool) => void;
+  onOpenNote: (note: SourceSelection) => void;
+  onAskNotes: () => void;
   onOpenSummary: (summary: SavedSummary) => void;
   onOpenQuiz: (saved: SavedQuiz) => void;
   onOpenDeck: (deckId: string) => void;
-  onOpenDiagram: (diagramId: string) => void;
   refreshTick: number;
-  onOpenNotes?: () => void;
 }
 
-/**
- * Full-width spacious Studio section:
- * Responsive 2/3-col creation tiles + unified filterable Library of all generated artifacts.
- */
+/** The subject's notes, what can be made from them, and what was made before. Each tool asks for its own notes and topic. */
 export const StudioPane: React.FC<StudioPaneProps> = ({
   subjectId,
   onAccount,
@@ -87,76 +97,46 @@ export const StudioPane: React.FC<StudioPaneProps> = ({
   cards,
   quiz,
   onOpenTool,
+  onOpenNote,
+  onAskNotes,
   onOpenSummary,
   onOpenQuiz,
   onOpenDeck,
-  onOpenDiagram,
   refreshTick,
-  onOpenNotes,
 }) => {
   const [videosOn, setVideosOn] = useState(false);
   const [filter, setFilter] = useState<LibraryFilter>('all');
-  const [savedSummaries, setSavedSummaries] = useState<SavedSummary[]>([]);
-  const [decks, setDecks] = useState<Deck[]>([]);
-  const [quizzes, setQuizzes] = useState<QuizSummary[]>([]);
-  const [diagrams, setDiagrams] = useState<SavedExplanation[]>(() => readLocalDiagrams(subjectId));
+  const [showAll, setShowAll] = useState(false);
+  const [savedSummaries, setSavedSummaries] = useState<SavedSummary[]>(() => (onAccount && lastSummaries(subjectId)) || []);
+  const [decks, setDecks] = useState<Deck[]>(() => (onAccount && lastDecks(subjectId)) || []);
+  const [quizzes, setQuizzes] = useState<QuizSummary[]>(() => ((onAccount && lastQuizzes(subjectId)) || []).filter(q => !isMockExam(q)));
+  const [failed, setFailed] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
 
   useEffect(() => { checkVideosEnabled().then(setVideosOn); }, []);
 
   const loadAccountLibrary = useCallback(() => {
     if (!onAccount) return;
-    listSummaries(subjectId).then(setSavedSummaries).catch(() => {});
-    listDecks(subjectId).then(setDecks).catch(() => {});
-    listQuizzes(subjectId).then(setQuizzes).catch(() => {});
+    setFailed(false);
+    const fail = () => setFailed(true);
+    listSummaries(subjectId).then(setSavedSummaries).catch(fail);
+    listDecks(subjectId).then(setDecks).catch(fail);
+    listQuizzes(subjectId).then(list => setQuizzes(list.filter(q => !isMockExam(q)))).catch(fail);
   }, [subjectId, onAccount]);
 
   useEffect(() => {
     loadAccountLibrary();
-    setDiagrams(readLocalDiagrams(subjectId));
   }, [loadAccountLibrary, subjectId, summaries.version, cards.version, quiz.version, refreshTick]);
 
   const dueCount = useMemo(() => decks.reduce((sum, d) => sum + d.due_count, 0), [decks]);
 
-  const tiles: {
-    id: StudioTool;
-    label: string;
-    note: string;
-    icon: React.ElementType;
-    badge?: string;
-    disabled?: boolean;
-  }[] = [
-    { id: 'summary', label: 'Summary', note: 'Key points, definitions & formulas', icon: FileText },
-    {
-      id: 'flashcards',
-      label: 'Flashcards',
-      note: onAccount ? 'Decks & SM-2 spaced review' : 'Flip & learn decks',
-      icon: Layers,
-      badge: dueCount > 0 ? `${dueCount} due` : undefined,
-    },
-    { id: 'quiz', label: 'Practice Quiz', note: '5 quick questions with feedback', icon: HelpCircle },
-    {
-      id: 'mindmap',
-      label: 'Mind Map',
-      note: onAccount ? 'Interactive topic mastery map' : 'Available on account subjects',
-      icon: Network,
-      disabled: !onAccount,
-    },
-    { id: 'diagrams', label: 'Diagram Explainer', note: 'Snap a photo or equation', icon: Camera },
-    ...(videosOn ? [{ id: 'videos' as const, label: 'Topic Videos', note: 'Short video explainers', icon: PlaySquare }] : []),
+  const tools: { id: StudioTool; label: string; note: string; icon: LucideIcon }[] = [
+    { id: 'summary', label: 'Summary', note: 'The key points', icon: FileText },
+    { id: 'flashcards', label: 'Flashcards', note: dueCount > 0 ? `${dueCount} to review` : 'Remember it', icon: Layers },
+    { id: 'quiz', label: 'Quiz', note: 'Test yourself', icon: ListChecks },
+    { id: 'mindmap', label: 'Mind map', note: onAccount ? 'See how it connects' : 'Needs an account', icon: Network },
+    ...(videosOn ? [{ id: 'videos' as const, label: 'Videos', note: 'Watch a topic', icon: PlaySquare }] : []),
   ];
-
-  interface Entry {
-    key: string;
-    kind: Exclude<LibraryFilter, 'all'>;
-    badge: string;
-    title: string;
-    meta: string;
-    provenance: string | null;
-    sortKey: number;
-    onOpen: () => void;
-    onDelete?: () => void;
-  }
 
   const entries = useMemo<Entry[]>(() => {
     const list: Entry[] = [];
@@ -165,7 +145,6 @@ export const StudioPane: React.FC<StudioPaneProps> = ({
         list.push({
           key: `sum:${s.id}`,
           kind: 'summary',
-          badge: 'Summary',
           title: s.title,
           meta: savedAt(s.created_at),
           provenance: provenanceLabel(s.source_document_ids, material.documents),
@@ -182,9 +161,8 @@ export const StudioPane: React.FC<StudioPaneProps> = ({
         list.push({
           key: `deck:${d.id}`,
           kind: 'deck',
-          badge: d.due_count > 0 ? `${d.due_count} due` : 'Deck',
           title: d.title,
-          meta: `${d.card_count} cards · ${savedAt(d.created_at)}`,
+          meta: `${d.card_count} cards, ${savedAt(d.created_at)}`,
           provenance: provenanceLabel(d.source_document_ids, material.documents),
           sortKey: new Date(d.created_at).getTime(),
           onOpen: () => onOpenDeck(d.id),
@@ -199,13 +177,12 @@ export const StudioPane: React.FC<StudioPaneProps> = ({
         list.push({
           key: `quiz:${q.id}`,
           kind: 'quiz',
-          badge: 'Quiz',
           title: q.title,
-          meta: `${q.attempts === 0 ? 'Not taken' : `Best ${q.best_score}/${q.question_count}`} · ${savedAt(q.created_at)}`,
+          meta: `${q.attempts === 0 ? 'Not taken' : `Best ${q.best_score}/${q.question_count}`}, ${savedAt(q.created_at)}`,
           provenance: provenanceLabel(q.source_document_ids, material.documents),
           sortKey: new Date(q.created_at).getTime(),
           onOpen: async () => {
-            setOpeningId(q.id);
+            setOpeningId(`quiz:${q.id}`);
             try { onOpenQuiz(await getQuiz(q.id)); }
             catch { notify("Couldn't open quiz.", 'error'); }
             finally { setOpeningId(null); }
@@ -227,7 +204,6 @@ export const StudioPane: React.FC<StudioPaneProps> = ({
         list.push({
           key: `lsum:${s.id}`,
           kind: 'summary',
-          badge: 'Summary',
           title,
           meta: s.date,
           provenance: s.doc.length ? `from ${s.doc.length === 1 ? s.doc[0] : `${s.doc.length} sources`}` : null,
@@ -247,9 +223,8 @@ export const StudioPane: React.FC<StudioPaneProps> = ({
         list.push({
           key: `ldeck:${d.id}`,
           kind: 'deck',
-          badge: 'Deck',
           title,
-          meta: `${d.cardCount} cards · ${d.date}`,
+          meta: `${d.cardCount} cards, ${d.date}`,
           provenance: d.doc.length ? `from ${d.doc.length === 1 ? d.doc[0] : `${d.doc.length} sources`}` : null,
           sortKey: dateSort(d.date, idx),
           onOpen: () => {
@@ -267,9 +242,8 @@ export const StudioPane: React.FC<StudioPaneProps> = ({
         list.push({
           key: `lquiz:${q.id}`,
           kind: 'quiz',
-          badge: 'Quiz',
           title,
-          meta: `${q.score}/${q.total} · ${q.date}`,
+          meta: `${q.score}/${q.total}, ${q.date}`,
           provenance: q.doc.length ? `from ${q.doc.length === 1 ? q.doc[0] : `${q.doc.length} sources`}` : null,
           sortKey: dateSort(q.date, idx),
           onOpen: () => {
@@ -284,189 +258,45 @@ export const StudioPane: React.FC<StudioPaneProps> = ({
       });
     }
 
-    for (const img of diagrams) {
-      list.push({
-        key: `diag:${img.id}`,
-        kind: 'diagram',
-        badge: 'Diagram',
-        title: img.title,
-        meta: img.date,
-        provenance: 'Saved in browser',
-        sortKey: Number(img.id.replace('img-', '')) || 0,
-        onOpen: () => onOpenDiagram(img.id),
-        onDelete: () => {
-          const rest = diagrams.filter(x => x.id !== img.id);
-          localStorage.setItem(`ip_diagrams_${subjectId}`, JSON.stringify(rest));
-          setDiagrams(rest);
-        },
-      });
-    }
-
     return list.sort((a, b) => b.sortKey - a.sortKey);
-  }, [onAccount, savedSummaries, decks, quizzes, summaries, cards, quiz, diagrams, material.documents, onOpenSummary, onOpenQuiz, onOpenDeck, onOpenDiagram, onOpenTool, subjectId]);
+  }, [onAccount, savedSummaries, decks, quizzes, summaries, cards, quiz, material.documents, onOpenSummary, onOpenQuiz, onOpenDeck, onOpenTool, subjectId]);
 
-  const shown = filter === 'all' ? entries : entries.filter(e => e.kind === filter);
-  const filterItems: { id: LibraryFilter; label: string }[] = [
-    { id: 'all', label: 'All' },
-    { id: 'summary', label: 'Summaries' },
-    { id: 'deck', label: 'Decks' },
-    { id: 'quiz', label: 'Quizzes' },
-    { id: 'diagram', label: 'Diagrams' },
-  ];
-
-  const pickedCount = material.picked.length;
+  const filtered = filter === 'all' ? entries : entries.filter(e => e.kind === filter);
+  const shown = showAll ? filtered : entries.slice(0, FIRST);
 
   return (
-    <div className="grid gap-5">
-      {/* Create tools */}
-      <Card>
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h2>Studio</h2>
-            <p className="mt-1 text-muted">
-              {pickedCount > 0 ? (
-                <>
-                  Using <strong className="text-ink">{pickedCount} selected note{pickedCount === 1 ? '' : 's'}</strong>
-                  {onOpenNotes && (
-                    <> · <button type="button" onClick={onOpenNotes} className="underline decoration-line underline-offset-2 hover:text-ink">Change</button></>
-                  )}
-                </>
-              ) : material.choices.length > 0 ? (
-                <>
-                  No notes selected — type a topic or{' '}
-                  {onOpenNotes ? (
-                    <button type="button" onClick={onOpenNotes} className="underline decoration-line underline-offset-2 hover:text-ink">pick notes in Notes</button>
-                  ) : 'pick notes'}
-                </>
-              ) : (
-                <>
-                  Enter a topic or{' '}
-                  {onOpenNotes ? (
-                    <button type="button" onClick={onOpenNotes} className="underline decoration-line underline-offset-2 hover:text-ink">upload notes first</button>
-                  ) : 'upload notes first'}
-                </>
-              )}
-            </p>
-          </div>
-          <div className="w-full sm:w-72">
-            <label htmlFor="studio-topic" className="sr-only">Focus topic (optional)</label>
-            <Input
-              id="studio-topic"
-              value={material.topic}
-              onChange={e => material.setTopic(e.target.value)}
-              maxLength={500}
-              placeholder="Focus topic (optional)"
-              className="h-11 text-[15px]"
-            />
-          </div>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <section aria-labelledby="make-title">
+        <div className="mb-3 flex flex-wrap items-center gap-x-1 gap-y-2 max-sm:[&>button]:flex-1">
+          <h2 id="make-title" className="mr-auto max-sm:w-full">Make something</h2>
+          <AddNotes material={material} />
         </div>
-
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {tiles.map(({ id, label, note, icon: Icon, badge, disabled }) => (
-            <button
-              key={id}
-              type="button"
-              disabled={disabled}
-              onClick={() => onOpenTool(id)}
-              className={cn(
-                'flex flex-col items-start rounded-card p-4 text-left transition-colors sm:p-5',
-                disabled ? 'bg-field/60 opacity-55' : 'bg-field hover:bg-line',
-              )}
-            >
-              <div className="flex w-full items-center justify-between gap-2">
-                <span className="grid h-10 w-10 place-items-center rounded-full bg-panel text-ink">
-                  <Icon className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
-                </span>
-                {badge && (
-                  <span className="rounded-full bg-here px-2.5 py-1 text-[12px] font-medium leading-none text-on">
-                    {badge}
-                  </span>
-                )}
-              </div>
-              <span className="mt-3.5 block text-[17px] font-medium leading-tight text-ink">{label}</span>
-              <span className="mt-1 block text-[14px] leading-snug text-muted">{note}</span>
-            </button>
-          ))}
+        <div className={cn('grid grid-cols-2 gap-3', tools.length === 5 ? 'sm:grid-cols-3 xl:grid-cols-5' : 'sm:grid-cols-4')}>
+          {tools.map(({ id, ...tool }) => <ToolTile key={id} {...tool} onOpen={() => onOpenTool(id)} />)}
         </div>
-      </Card>
+      </section>
 
-      {/* Unified Saved Library */}
-      <Card>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <h2>Library</h2>
-            <span className="rounded-full bg-field px-2.5 py-0.5 text-[13px] tabular-nums text-muted">{entries.length}</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter library">
-            {filterItems.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={filter === item.id}
-                onClick={() => setFilter(item.id)}
-                className={cn(
-                  'rounded-full px-3.5 py-1.5 text-[14px] transition-colors',
-                  filter === item.id ? 'bg-tube font-medium text-white' : 'bg-field text-muted hover:text-ink',
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
+      <SourcesPane material={material} activePreviewName={null} choosing={false} onDoneChoosing={() => {}} onPreview={onOpenNote}
+        action={<Button size="sm" variant="ghost" className="-mr-3.5" onClick={onAskNotes}>Ask your notes</Button>} />
 
-        {shown.length === 0 ? (
-          <p className="py-8 text-center text-muted">
-            {entries.length === 0
-              ? 'Summaries, flashcard decks, quizzes, and explained diagrams you create appear here.'
-              : 'Nothing in this filter yet.'}
-          </p>
-        ) : (
+      <Card role="region" aria-labelledby="library-title">
+        <h2 id="library-title" className="mb-2 flex min-h-[var(--control-sm)] items-center">What you made</h2>
+        {showAll && <TabBar size="sm" className="my-3" label="Filter library" value={filter} onChange={(id: LibraryFilter) => setFilter(id)} items={FILTERS} />}
+        {failed && <div className="flex flex-wrap items-center gap-x-2 py-1"><p role="alert" className="text-muted">Some of your library couldn't load</p><Button variant="ghost" size="sm" onClick={loadAccountLibrary}>Try again</Button></div>}
+        {shown.length === 0 ? !failed && <p className="py-2 text-muted">{entries.length === 0 ? 'What you make is kept here' : 'None of these yet'}</p> : (
           <ul>
             {shown.map(item => (
-              <li
-                key={item.key}
-                className="group flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line py-3.5 first:border-0"
-              >
-                <button
-                  type="button"
-                  disabled={openingId === item.key}
-                  onClick={item.onOpen}
-                  className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
-                >
-                  <span className={cn(
-                    'shrink-0 rounded-full px-3 py-1 text-[12px] font-medium leading-none',
-                    item.badge.includes('due') ? 'bg-here text-on' : 'bg-field text-muted',
-                  )}>
-                    {item.badge}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-ink">{item.title}</span>
-                    <span className="block truncate text-[14px] text-muted">
-                      {item.meta}{item.provenance ? ` · ${item.provenance}` : ''}
-                    </span>
-                  </span>
-                </button>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button size="sm" variant="secondary" disabled={openingId === item.key} onClick={item.onOpen}>
-                    Open
-                  </Button>
-                  {item.onDelete && (
-                    <IconButton
-                      size="sm"
-                      icon={Trash2}
-                      label={`Delete ${item.title}`}
-                      onClick={item.onDelete}
-                      className="text-muted hover:text-danger"
-                    />
-                  )}
-                </div>
-              </li>
+              <SavedRow key={item.key} title={item.title} action="Open" onOpen={item.onOpen} opening={openingId === item.key} onDelete={item.onDelete}
+                note={[KIND[item.kind], item.meta, showAll && item.provenance].filter(Boolean).join(', ')} />
             ))}
           </ul>
         )}
+        {entries.length > FIRST && (
+          <Button variant="ghost" size="sm" className="-ml-3.5 mt-1" aria-expanded={showAll} onClick={() => { setShowAll(!showAll); setFilter('all'); }}>{showAll ? 'Show fewer' : `Show all ${entries.length}`}</Button>
+        )}
       </Card>
+      </div>
     </div>
   );
 };

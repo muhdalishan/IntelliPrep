@@ -1,56 +1,69 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, cn } from '../../components/UIComponents';
-import { SubjectMastery, TopicMastery } from '../../services/masteryService';
-import { StatusTube } from './status';
+import { StudentProfile, SubjectMastery } from '../../services/masteryService';
+import { StatusKey } from './status';
 
-const whenOf = (days: number | null) => (days === null || days < 0 ? null : days === 0 ? 'Paper today' : days === 1 ? 'Paper tomorrow' : `Paper in ${days} days`);
+const whenOf = (days: number | null) => (days === null || days < 0 ? null : days === 0 ? 'Exam today' : days === 1 ? 'Exam tomorrow' : `Exam in ${days} days`);
+
+const RADIUS = 88;
+
+/** Readiness as a ring that fills when the page opens. */
+const Ring: React.FC<{ percent: number }> = ({ percent }) => {
+  const [filled, setFilled] = useState(0);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setFilled(percent));
+    return () => cancelAnimationFrame(frame);
+  }, [percent]);
+  return (
+    <div className="relative h-[200px] w-[200px]">
+      <svg viewBox="0 0 200 200" className="h-full w-full -rotate-90" fill="none" strokeWidth="10" strokeLinecap="round" aria-hidden="true">
+        <circle cx="100" cy="100" r={RADIUS} className="stroke-hollow/25" />
+        {percent > 0 && <circle cx="100" cy="100" r={RADIUS} pathLength={100} strokeDasharray="100 100" strokeDashoffset={100 - filled}
+          className="stroke-ink transition-[stroke-dashoffset] duration-700 ease-settle motion-reduce:transition-none" />}
+      </svg>
+      <p className="absolute inset-0 grid place-content-center text-center">
+        <span className="text-[48px] font-medium leading-none tracking-[-.03em] tabular-nums">{percent}%</span>
+        <span className="mt-1.5 text-muted">ready</span>
+      </p>
+    </div>
+  );
+};
 
 /** How ready the student is for this subject, in one look. */
 export const Standing: React.FC<{ subject: SubjectMastery; daysLeft: number | null }> = ({ subject, daysLeft }) => (
-  <Card className="grid grid-cols-[minmax(0,1fr)] gap-7 lg:gap-9 lg:py-8">
-    <div className="flex flex-wrap items-start justify-between gap-x-12 gap-y-5">
-      <div className="min-w-0 flex-1 basis-72">
-        <h2 className="text-[28px] leading-[1.1] tracking-[-.02em] [overflow-wrap:anywhere] lg:text-[36px]">{subject.name}</h2>
-        {whenOf(daysLeft) && <p className="mt-1 font-medium">{whenOf(daysLeft)}</p>}
-        <p className="mt-3 max-w-[38em] text-muted">{subject.profile.summary}</p>
-      </div>
-      <p className="flex items-baseline gap-2.5">
-        <span className="text-[72px] font-medium leading-[.85] tracking-[-.03em] tabular-nums lg:text-[104px]">{Math.round(subject.readiness * 100)}<span className="text-[.5em]">%</span></span>
-        <span className="text-[20px] text-muted">ready</span>
-      </p>
-    </div>
-    <StatusTube counts={subject.counts} />
+  <Card className="flex flex-col items-center justify-center gap-6">
+    <h2 className="sr-only">{subject.name}</h2>
+    <Ring percent={Math.round(subject.readiness * 100)} />
+    {whenOf(daysLeft) && <p className="font-medium">{whenOf(daysLeft)}</p>}
+    <StatusKey counts={subject.counts} />
   </Card>
 );
 
-const PILL = 'inline-flex min-h-11 max-w-full items-center rounded-[22px] px-4 py-2 text-left font-medium text-on [overflow-wrap:anywhere]';
+const percent = (share: number | null) => (share === null ? '–' : `${Math.round(share * 100)}%`);
 
-const TopicPills: React.FC<{ title: string; topics: TopicMastery[]; none: string; note?: string; onPick?: (topic: string) => void }> = ({ title, topics, none, note, onPick }) => (
-  <section>
-    <h2 className="mb-4">{title}</h2>
-    {topics.length ? (
-      <ul className="flex w-fit max-w-full flex-wrap gap-2 rounded-[32px] bg-tube p-2.5">
-        {topics.map(({ topic }) => (
-          <li key={topic} className="max-w-full">
-            {onPick
-              ? <button type="button" title={`Practise ${topic}`} onClick={() => onPick(topic)} className={cn(PILL, 'bg-here transition-opacity hover:opacity-85 focus-visible:outline-white')}>{topic}</button>
-              : <span className={cn(PILL, 'bg-done')}>{topic}</span>}
-          </li>
-        ))}
-      </ul>
-    ) : <p className="text-muted">{none}</p>}
-    {note && <p className="mt-3 text-muted">{note}</p>}
-  </section>
-);
+const changeOf = (now: number | null, before: number | null) => {
+  if (now === null || before === null) return null;
+  const points = Math.round(now * 100) - Math.round(before * 100);
+  return points === 0 ? 'same as last week' : `${points > 0 ? 'up' : 'down'} ${Math.abs(points)} from last week`;
+};
 
-/** The weakest and strongest topics side by side. Picking a weak one starts a quiz on it. */
-export const WeakAndStrong: React.FC<{ subject: SubjectMastery; onPractise: (topic: string) => void }> = ({ subject, onPractise }) => {
-  const topics = subject.chapters.flatMap(c => c.topics);
-  const { fixed } = subject.profile;
+/** The answers so far, as three numbers on one line. */
+export const Numbers: React.FC<{ profile: StudentProfile }> = ({ profile: { answered, accuracy, accuracy_this_week: now, accuracy_last_week: before } }) => {
+  const items = [
+    { value: String(answered), label: answered === 1 ? 'question answered' : 'questions answered' },
+    { value: percent(answered ? accuracy : null), label: 'right so far' },
+    { value: percent(now), label: ['right this week', changeOf(now, before)].filter(Boolean).join(', ') },
+  ];
   return (
-    <div className="grid gap-x-16 gap-y-10 lg:grid-cols-2">
-      <TopicPills title="Lowest scores" topics={topics.filter(t => t.status === 'weak').slice(0, 6)} none="Nothing under 40% right now" note={fixed.length ? `Turned around: ${fixed.join(', ')}` : undefined} onPick={onPractise} />
-      <TopicPills title="You're good at" topics={topics.filter(t => t.status === 'strong').slice(0, 6)} none="Three right answers in a row put a topic here" />
-    </div>
+    <Card>
+      <dl className="grid gap-5 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-line">
+        {items.map(({ value, label }, i) => (
+          <div key={label} className={cn('flex flex-col-reverse max-sm:flex-row-reverse max-sm:items-baseline max-sm:justify-between', i > 0 && 'sm:pl-7')}>
+            <dt className="text-[15px] text-muted">{label.charAt(0).toUpperCase() + label.slice(1)}</dt>
+            <dd className="text-[28px] font-medium leading-tight tracking-[-.02em] tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
   );
 };

@@ -22,7 +22,7 @@ from app.core.security import CurrentUser, get_current_user
 from app.core.usage import AIQuota
 from app.db.errors import db_errors
 from app.db.session import Sessions, UserDb, user_session
-from app.modules.exam_guess.processing import process_past_paper, refresh_predictions
+from app.modules.exam_guess.processing import process_past_paper, refresh_after_delete
 from app.modules.exam_guess.ranking import MIN_PAPERS
 from app.modules.uploads.router import read_upload
 
@@ -234,7 +234,7 @@ async def delete_past_paper(
         ).scalar()
     if subject_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Past paper not found.")
-    background.add_task(refresh_predictions, sessions, subject_id, user.id)
+    background.add_task(refresh_after_delete, sessions, subject_id, user.id)
 
 
 @router.get("/predictions")

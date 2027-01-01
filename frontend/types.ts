@@ -37,7 +37,11 @@ export interface KanbanTask {
   id: string;
   title: string;
   status: 'todo' | 'learning' | 'practiced' | 'mastered';
+  tags?: TaskTag[];
 }
+
+export type TagColor = 'orange' | 'yellow' | 'green' | 'teal' | 'blue' | 'violet' | 'pink' | 'grey';
+export interface TaskTag { name: string; color: TagColor }
 
 export interface StickyNote {
   id: string;
@@ -68,15 +72,10 @@ export type TabType =
   | 'diagrams'
   | 'flashcards'
   | 'quiz'
-  | 'kanban'
-  | 'moodboard'
   | 'exam'
-  | 'reminders'
   | 'guess-engine'
   | 'weak-topics'
   /** @deprecated Redirects to /groups */
   | 'studyroom'
   /** @deprecated Rendered inline in exam headers/overview */
   | 'timetable';
-
-export type ExamTab = 'mock' | 'papers' | 'predictions';

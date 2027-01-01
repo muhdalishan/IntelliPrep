@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 // The map's colours as plain values. The downloaded picture is drawn outside the page, where the
 // site's classes and colour names don't reach.
 
-const NAMES = ['panel', 'ink', 'tube', 'done', 'here', 'hollow', 'soft', 'on'] as const;
+const NAMES = ['panel', 'ink', 'muted', 'here', 'hollow'] as const;
 export type Ink = Record<(typeof NAMES)[number], string>;
 
 const read = () => {

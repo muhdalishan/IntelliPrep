@@ -23,7 +23,7 @@ export interface BoardRef {
   subjectId: string | null;
   /** On the server (shared) rather than in this browser. */
   remote: boolean;
-  /** The subject's first board, where notes added the old way (e.g. by Nova) arrive. */
+  /** The subject's first board, where notes added the old way (e.g. by Ollie) arrive. */
   foldNotes?: boolean;
 }
 
@@ -171,7 +171,7 @@ export const useCanvasDoc = ({ boardId, subjectId, remote, foldNotes = false }: 
         // Offline for a moment; the next check tries again.
       }
     }, POLL_MS);
-    // Nova adds notes through the API, then signals here.
+    // Ollie adds notes through the API, then signals here.
     const onStore = (event: Event) => {
       if (foldNotes && (event as CustomEvent<{ subjectId: string }>).detail.subjectId === subjectId) load().catch(() => undefined);
     };

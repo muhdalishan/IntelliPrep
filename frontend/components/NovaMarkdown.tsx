@@ -6,7 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { Check, Copy } from 'lucide-react';
 
-// Nova's answers, formatted: headings, lists, tables, code with a copy button, and maths.
+// Ollie's answers, formatted: headings, lists, tables, code with a copy button, and maths.
 
 const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, code }) => {
   const [copied, setCopied] = useState(false);

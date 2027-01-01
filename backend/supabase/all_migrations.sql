@@ -1551,4 +1551,145 @@ to authenticated;
 grant usage, select on sequence public.admin_log_id_seq, public.flashcard_reviews_id_seq, public.group_messages_id_seq, public.notification_log_id_seq, public.topic_results_id_seq to authenticated;
 
 
+-- ==================== 20270101000000_ai_cost.sql ====================
+
+-- What the AI costs, in micro-dollars (1 US dollar = 1,000,000), and the daily budget in money.
+-- Only adds: the token columns stay, so the version of the API before this one keeps working.
+-- Use from before this has no cost recorded, so it stays 0. Safe to run more than once.
+
+alter table public.ai_usage
+  add column if not exists cost_micros bigint not null default 0 check (cost_micros >= 0);
+
+-- The same use split by feature and model, for the admin panel. Written only by the server.
+create table if not exists public.ai_usage_detail (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  day date not null,
+  feature text not null,
+  model text not null,
+  tokens bigint not null default 0 check (tokens >= 0),
+  cost_micros bigint not null default 0 check (cost_micros >= 0),
+  requests integer not null default 0 check (requests >= 0),
+  seconds bigint not null default 0 check (seconds >= 0),
+  primary key (user_id, day, feature, model)
+);
+create index if not exists ai_usage_detail_day_idx on public.ai_usage_detail (day);
+
+-- The existing row gets the default too. Empty means AI_DAILY_BUDGET_USD from the server.
+alter table public.ai_settings
+  add column if not exists daily_micros bigint default 500000 check (daily_micros >= 0);
+
+-- Amounts admins already handed out, at the old default's worth: 300,000 tokens = $0.50. Only the
+-- first time: a second run must not undo what was given or spent in money since.
+do $$ begin
+  if not exists (
+    select from information_schema.columns
+    where table_schema = 'public' and table_name = 'ai_credits' and column_name = 'bonus_micros'
+  ) then
+    alter table public.ai_credits
+      add column daily_micros bigint check (daily_micros >= 0),
+      add column bonus_micros bigint not null default 0 check (bonus_micros >= 0);
+    update public.ai_credits set
+      daily_micros = round(daily_tokens * 5 / 3.0),
+      bonus_micros = round(bonus_tokens * 5 / 3.0);
+  end if;
+end $$;
+
+-- Live voice calls with Nova. Only the server reads or writes these.
+create table if not exists public.live_sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  call_id text,
+  model text not null,
+  started_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now(),
+  ended_at timestamptz,
+  tokens bigint not null default 0 check (tokens >= 0),
+  cost_micros bigint not null default 0 check (cost_micros >= 0),
+  -- Responses already billed, so a repeated report isn't billed twice.
+  seen_responses text[] not null default '{}'
+);
+create index if not exists live_sessions_user_id_idx on public.live_sessions (user_id, started_at desc);
+create index if not exists live_sessions_open_idx on public.live_sessions (last_seen_at) where ended_at is null;
+
+alter table public.ai_usage_detail enable row level security;
+alter table public.live_sessions enable row level security;
+
+drop policy if exists "AI usage detail is readable by its owner" on public.ai_usage_detail;
+create policy "AI usage detail is readable by its owner"
+  on public.ai_usage_detail for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+revoke all on public.ai_usage_detail, public.live_sessions from anon, authenticated;
+grant select on public.ai_usage_detail to authenticated;
+
+
+-- ==================== 20270101010000_live_subject.sql ====================
+
+-- Which subject a live call is about, so Nova searches the right notes during it, and what its
+-- answers alone cost, which is compared with the least a call costs for its length.
+-- Run after 20270101000000_ai_cost.sql. Safe to run more than once.
+alter table public.live_sessions
+  add column if not exists subject_id uuid references public.subjects (id) on delete set null,
+  add column if not exists reported_micros bigint not null default 0 check (reported_micros >= 0);
+create index if not exists live_sessions_subject_id_idx on public.live_sessions (subject_id);
+
+
 commit;
+
+-- Mind maps a student makes from notes or a topic they pick, beside the map of the whole subject
+-- (subject_outlines). Only adds. Safe to run more than once.
+
+create table if not exists public.mind_maps (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  subject_id uuid not null references public.subjects (id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 200),
+  -- What the student asked for, if they typed a topic.
+  topic text check (char_length(topic) between 1 and 200),
+  chapters jsonb not null
+    check (jsonb_typeof(chapters) = 'array' and pg_column_size(chapters) < 64000),
+  subtopics jsonb not null default '{}'
+    check (jsonb_typeof(subtopics) = 'object' and pg_column_size(subtopics) < 64000),
+  document_ids uuid[] not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists mind_maps_by_student on public.mind_maps (user_id, subject_id, created_at desc);
+create index if not exists mind_maps_subject_id_idx on public.mind_maps (subject_id);
+
+alter table public.mind_maps enable row level security;
+
+drop policy if exists "Mind maps are readable by their owner" on public.mind_maps;
+create policy "Mind maps are readable by their owner"
+  on public.mind_maps for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Mind maps are added by their owner on subjects they can access" on public.mind_maps;
+create policy "Mind maps are added by their owner on subjects they can access"
+  on public.mind_maps for insert to authenticated
+  with check ((select auth.uid()) = user_id and public.can_access_subject(subject_id));
+
+drop policy if exists "Mind maps are removed by their owner" on public.mind_maps;
+create policy "Mind maps are removed by their owner"
+  on public.mind_maps for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+revoke all on public.mind_maps from anon, authenticated;
+grant select, insert, delete on public.mind_maps to authenticated;
+
+-- ==================== 20270102010000_task_tags.sql ====================
+
+-- Coloured tags on planner tasks: a short list of {"name", "color"}, kept on the task so everyone
+-- who can see the subject's tasks sees the same tags.
+
+alter table public.subject_tasks
+  add column if not exists tags jsonb not null default '[]'
+  check (jsonb_typeof(tags) = 'array' and pg_column_size(tags) < 4000);
+
+-- ==================== 20270102020000_block_students.sql ====================
+
+-- Admins can block a student. Kept with their other admin settings, which only the server reads.
+
+alter table public.ai_credits
+  add column if not exists blocked_at timestamptz,
+  add column if not exists block_reason text not null default ''
+    check (char_length(block_reason) <= 200);

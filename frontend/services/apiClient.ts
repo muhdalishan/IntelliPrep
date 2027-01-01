@@ -1,6 +1,7 @@
 // Single entry point for calls to the IntelliPrep backend.
 // Sends the Supabase access token with every request once accounts are connected.
 import { accessToken } from "./authService";
+import { noticeBlock } from "./blocked";
 
 export const API_URL = import.meta.env.VITE_API_URL || `${window.location.origin}/api`;
 
@@ -10,6 +11,11 @@ export class ApiError extends Error {
     super(message);
   }
 }
+
+/** What to say when the server gives no reason: a crash there is not the student's mistake. */
+const unexplained = (status: number) => (status >= 500
+  ? 'Something went wrong on our side. Try again in a moment.'
+  : 'The request was rejected. Check the input and try again.');
 
 // Local development only: which test student this browser acts as (the backend ignores it elsewhere).
 export const DEV_STUDENT_KEY = 'dev_student';
@@ -67,18 +73,19 @@ export const apiFetch = async <T>(path: string, init: RequestInit = {}): Promise
   }
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}));
-    const detail = typeof problem.detail === 'string' ? problem.detail : 'The request was rejected. Check the input and try again.';
+    noticeBlock(response.status, problem);
+    const detail = typeof problem.detail === 'string' ? problem.detail : unexplained(response.status);
     if (response.status === 401 && token) {
       throw new ApiError(401, 'Your session has ended. Sign in again.', 'signed_out');
     }
     throw new ApiError(response.status, detail, problem.code);
   }
-  if (init.method && init.method !== 'GET') window.dispatchEvent(new Event(API_WRITE_EVENT));
+  if (init.method && init.method !== 'GET') window.dispatchEvent(new CustomEvent(API_WRITE_EVENT, { detail: init.method }));
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 };
 
-/** Fired after every successful write (POST, PUT...), e.g. so the AI allowance meter refreshes. */
+/** Fired after every successful write, with its method (POST, DELETE...), e.g. so the AI allowance meter refreshes. */
 export const API_WRITE_EVENT = 'ip-api-write';
 
 /**
@@ -102,8 +109,9 @@ export const apiStream = async (path: string, body: unknown, onLine: (line: any)
   }
   if (!response.ok || !response.body) {
     const data = await response.json().catch(() => ({}));
+    noticeBlock(response.status, data);
     if (response.status === 401 && token) throw new ApiError(401, 'Your session has ended. Sign in again.', 'signed_out');
-    throw new ApiError(response.status, typeof data.detail === 'string' ? data.detail : 'The request was rejected.', data.code);
+    throw new ApiError(response.status, typeof data.detail === 'string' ? data.detail : unexplained(response.status), data.code);
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

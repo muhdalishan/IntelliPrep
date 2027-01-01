@@ -63,9 +63,7 @@ def quiet_until(
     return (end_today if end_today > local else end_today + timedelta(days=1)).astimezone(UTC)
 
 
-async def _record(
-    db: AsyncSession, reminder: dict, result: str, error: str | None
-) -> None:
+async def _record(db: AsyncSession, reminder: dict, result: str, error: str | None) -> None:
     await db.execute(
         text(
             "insert into notification_log (reminder_id, user_id, channel, attempt, result, error) "

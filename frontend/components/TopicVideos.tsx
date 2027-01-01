@@ -25,8 +25,8 @@ const VideoLink: React.FC<{ video: Video; onPlay: () => void }> = ({ video, onPl
     <button type="button" onClick={onPlay} className="group flex w-full items-center gap-4 rounded-card text-left">
       <span className="relative aspect-video w-36 shrink-0 overflow-hidden rounded-card bg-tube">
         {video.thumbnail && <img src={video.thumbnail} alt="" loading="lazy" className="h-full w-full object-cover" />}
-        <span className="absolute inset-0 m-auto grid h-10 w-10 place-items-center rounded-full bg-tube text-white transition-colors group-hover:bg-done group-hover:text-on">
-          <Play className="h-[18px] w-[18px] translate-x-px" fill="currentColor" strokeWidth={0} />
+        <span className="absolute inset-0 m-auto grid h-9 w-9 place-items-center rounded-full bg-black/60 text-white">
+          <Play className="h-4 w-4 translate-x-px" fill="currentColor" strokeWidth={0} />
         </span>
       </span>
       <span className="min-w-0">
@@ -37,9 +37,9 @@ const VideoLink: React.FC<{ video: Video; onPlay: () => void }> = ({ video, onPl
   </li>
 );
 
-export const TopicVideos: React.FC<{ topic: string; className?: string }> = ({ topic, className }) => {
+export const TopicVideos: React.FC<{ topic: string; /** Shows the videos straight away, where finding them is the whole point. */ alwaysOpen?: boolean; className?: string }> = ({ topic, alwaysOpen = false, className }) => {
   const [enabled, setEnabled] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(alwaysOpen);
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState<Video | null>(null);
@@ -57,7 +57,7 @@ export const TopicVideos: React.FC<{ topic: string; className?: string }> = ({ t
 
   return (
     <div className={className}>
-      <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? 'Hide videos' : 'Watch videos'}</Button>
+      {!alwaysOpen && <Button variant="ghost" size="sm" className="-ml-3.5" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? 'Hide videos' : 'Watch videos'}</Button>}
 
       {open && (
         <div className="mt-4" role="status">
@@ -74,7 +74,7 @@ export const TopicVideos: React.FC<{ topic: string; className?: string }> = ({ t
 
       {playing && (
         <Modal wide title={playing.title} note={playing.channel} onClose={() => setPlaying(null)} footer={(
-          <a href={playing.url} target="_blank" rel="noopener noreferrer" className="inline-flex h-12 items-center gap-2 rounded-full bg-field px-5 font-medium transition-colors hover:bg-line">
+          <a href={playing.url} target="_blank" rel="noopener noreferrer" className="inline-flex h-[var(--control)] items-center gap-2 rounded-full bg-wash px-4 font-medium transition-colors hover:bg-hollow/25">
             Open on YouTube<ExternalLink className="h-[18px] w-[18px]" strokeWidth={1.75} />
           </a>
         )}>

@@ -1,73 +1,39 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
-import { notify } from '../components/Feedback';
-import { Button, Card, EmptyState, Figures, Input, Row } from '../components/UIComponents';
-import { getLog, getOverview, LogEntry, Overview, setDefaultDaily, useIsAdmin } from '../services/adminService';
+import { RowsSkeleton } from '../components/Skeleton';
+import { Button, Card, EmptyState, TabBar } from '../components/UIComponents';
+import { getLog, getOverview, LogEntry, Overview, Show, useIsAdmin } from '../services/adminService';
 import { NotFound } from './InfoPages';
-import { count, DailyUse } from './admin/DailyUse';
 import { History } from './admin/History';
+import { Spending } from './admin/Spending';
 import { Students } from './admin/Students';
 
-const DefaultAmount: React.FC<{ value: number; onSaved: () => void }> = ({ value, onSaved }) => {
-  const [text, setText] = useState(String(value));
-  const [busy, setBusy] = useState(false);
-  useEffect(() => setText(String(value)), [value]);
-  const next = /^\d{1,6}$/.test(text.trim()) && Number(text) <= 100_000 ? Number(text) : null;
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (next === null) return;
-    setBusy(true);
-    try {
-      await setDefaultDaily(next);
-      notify(`Everyone on the default now gets ${count(next)} a day`, 'success');
-      onSaved();
-    } catch (error) { notify(error instanceof Error ? error.message : "Couldn't save that", 'error'); } finally { setBusy(false); }
-  };
-  return (
-    <form onSubmit={save} className="mt-6 border-t border-line">
-      <Row title="Default credits a day" note="For everyone without their own amount. 1 credit is about 750 words of AI reading and writing">
-        <Input inputMode="numeric" aria-label="Default credits a day" aria-invalid={next === null} className="w-28" value={text} onChange={e => setText(e.target.value)} />
-        <Button type="submit" variant="secondary" isLoading={busy} disabled={next === null || next === value}>Save</Button>
-      </Row>
-    </form>
-  );
-};
+type Tab = 'overview' | 'students' | 'history';
+const TABS: { id: Tab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'students', label: 'Students' }, { id: 'history', label: 'History' }];
 
 const Panel: React.FC = () => {
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.find(t => t.id === params.get('tab'))?.id ?? 'overview';
   const [overview, setOverview] = useState<Overview | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [failed, setFailed] = useState(false);
+  const [show, setShow] = useState<Show>('all');
   const load = useCallback(() => {
     setFailed(false);
     Promise.all([getOverview(), getLog()]).then(([o, l]) => { setOverview(o); setLog(l); }).catch(() => setFailed(true));
   }, []);
   useEffect(load, [load]);
+  const open = (next: Tab) => setParams(next === 'overview' ? {} : { tab: next }, { replace: true });
 
-  if (!overview) {
-    return (
-      <AppShell title="Admin">
-        {failed ? <Card><EmptyState pose="oops" title="Couldn’t load the admin page" note="Check your connection and try again" action={<Button onClick={load}>Try again</Button>} /></Card>
-          : <div role="status" aria-label="Loading" className="h-[120px] rounded-[64px] bg-tube" />}
-      </AppShell>
-    );
-  }
   return (
-    <AppShell title="Admin">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-        <Figures items={[
-          { value: count(overview.students), label: overview.students === 1 ? 'student' : 'students' },
-          { value: count(overview.new_this_week), label: 'new this week' },
-          { value: count(overview.active_today), label: 'used AI today' },
-          { value: count(overview.paused), label: 'paused' },
-        ]} />
-        <Card>
-          <h2 className="mb-3">AI use</h2>
-          <DailyUse days={overview.days} />
-          <DefaultAmount value={overview.default_daily_credits} onSaved={load} />
-        </Card>
-        <Students defaultDaily={overview.default_daily_credits} onChange={load} />
-        <Card><h2 className="mb-2">History</h2><History log={log} /></Card>
-      </div>
+    <AppShell title="Admin" actions={overview && <TabBar label="Admin section" items={TABS} value={tab} onChange={next => { setShow('all'); open(next); }} />}>
+      {!overview ? (failed
+        ? <Card><EmptyState pose="oops" title="Couldn’t load the admin page" note="Check your connection and try again" action={<Button onClick={load}>Try again</Button>} /></Card>
+        : <Card className="min-h-72"><RowsSkeleton label="Loading" rows={4} /></Card>)
+        : tab === 'overview' ? <Spending overview={overview} onSaved={load} onShow={next => { setShow(next); open('students'); }} />
+          : tab === 'students' ? <Students first={show} defaultDaily={overview.default_daily_usd} onChange={load} />
+            : <Card><History log={log} /></Card>}
     </AppShell>
   );
 };
@@ -75,6 +41,6 @@ const Panel: React.FC = () => {
 /** For admins only. Anyone else gets the ordinary "not found" page, and nothing from the server. */
 export const Admin: React.FC = () => {
   const admin = useIsAdmin();
-  if (admin === null) return <div className="min-h-dvh bg-ground" aria-busy="true" />;
-  return admin ? <Panel /> : <NotFound />;
+  if (admin === null) return <div className="flex-1" aria-busy="true" />;
+  return admin ? <Panel /> : <div className="min-h-0 min-w-0 flex-1 overflow-y-auto"><NotFound /></div>;
 };

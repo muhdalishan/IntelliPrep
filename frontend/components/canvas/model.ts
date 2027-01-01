@@ -200,7 +200,7 @@ const NOTE_HEX: Record<string, string> = {
   'bg-blue-200': '#bfdbfe', 'bg-green-200': '#bbf7d0', 'bg-stone-100': '#f5f5f4',
 };
 
-/** A sticky note from the old board (or one Nova added) as a canvas sticky. */
+/** A sticky note from the old board (or one Ollie added) as a canvas sticky. */
 export const fromOldNote = (note: { id: string; x: number; y: number; content: string; color: string; w?: number; h?: number }): StickyItem => ({
   id: note.id.slice(0, 64), type: 'sticky', x: note.x, y: note.y, w: note.w ?? 200, h: note.h ?? 200,
   text: note.content, color: NOTE_HEX[note.color] ?? note.color ?? '#fef08a',

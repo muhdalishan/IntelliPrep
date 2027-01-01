@@ -1,11 +1,13 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check, Copy, Info, Video, X } from 'lucide-react';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Info, Video, X } from 'lucide-react';
 import { AppShell } from './AppShell';
-import { Button, Card, cn, EmptyState, IconButton, Spinner } from './UIComponents';
+import { Bone } from './Skeleton';
+import { Button, Card, cn, EmptyState, IconButton } from './UIComponents';
 import { apiFetch } from '../services/apiClient';
-import { GroupSummary, listGroups, meetingStatus } from '../services/groupService';
+import { GroupSummary, lastGroups, listGroups, meetingStatus } from '../services/groupService';
 import { listAccountSubjects } from '../services/workspaceService';
+import { readAhead } from './groups/chats';
 import { GroupChat } from './groups/GroupChat';
 import { GroupDetails } from './groups/GroupDetails';
 import { GroupForm, GroupFormKind } from './groups/GroupForm';
@@ -27,10 +29,22 @@ const statusLine = ({ group, live }: GroupRoom, me: string | null) => {
   return online ? `${online} online, ${members}` : members;
 };
 
+/** Shows every group. Without it, the page goes straight to the first one. */
+const ALL = '/groups?all=1';
+
+/** A chat on its way: bubbles from both sides. */
+const ChatSkeleton: React.FC = () => (
+  <Card role="status" aria-label="Opening the group" className="flex flex-1 flex-col justify-end gap-4">
+    {['w-56', 'w-72', 'w-40 self-end', 'w-64', 'w-52 self-end'].map(shape => <Bone key={shape} className={cn('h-11 rounded-panel', shape)} />)}
+    <Bone className="mt-2 h-12 w-full rounded-[24px]" />
+  </Card>
+);
+
 /** Study groups: every group, or one group's chat with its details beside it. */
 export const StudyGroups: React.FC<{ groupId?: string }> = ({ groupId }) => {
   const navigate = useNavigate();
-  const [list, setList] = useState<GroupSummary[] | null>(null);
+  const [params] = useSearchParams();
+  const [list, setList] = useState<GroupSummary[] | null>(() => lastGroups() ?? null);
   const [problem, setProblem] = useState<string | null>(null);
   const [me, setMe] = useState<string | null>(null);
   const [mySubjects, setMySubjects] = useState<{ id: string; name: string }[]>([]);
@@ -66,11 +80,21 @@ export const StudyGroups: React.FC<{ groupId?: string }> = ({ groupId }) => {
   const room = useGroupRoom(groupId, me, refreshList);
   const { group, live } = room;
 
+  // Once this chat is open, the others are read quietly, so switching to one doesn't wait.
+  const others = list?.map(g => g.id).join() ?? '';
+  const isOpen = Boolean(group);
+  useEffect(() => {
+    if (!isOpen || !others) return;
+    let stopped = false;
+    void readAhead(others.split(','), () => stopped);
+    return () => { stopped = true; };
+  }, [isOpen, others]);
+
   useEffect(() => { setDetails(false); }, [groupId]);
   // Leaving a group closes its meeting.
   useEffect(() => { setMeeting(false); }, [group?.id]);
 
-  // Tell Nova a message box is at the bottom, so its button moves out of the way.
+  // Tell Ollie a message box is at the bottom, so its button moves out of the way.
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('chat-composer', { detail: group ? (details ? 'beside-panel' : 'above') : false }));
     return () => { window.dispatchEvent(new CustomEvent('chat-composer', { detail: false })); };
@@ -85,10 +109,11 @@ export const StudyGroups: React.FC<{ groupId?: string }> = ({ groupId }) => {
 
   const dialog = form && <GroupForm kind={form} onClose={() => setForm(null)} onDone={made => { setForm(null); refreshList(); navigate(`/groups/${made.id}`); }} />;
 
+  if (!groupId && list?.length && !params.has('all')) return <Navigate to={`/groups/${list[0].id}`} replace />;
   if (!groupId) return (
-    <AppShell title="Study groups" bodyClassName="max-w-[1080px]" actions={list?.length ? (
-      <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
-        <Button variant="secondary" className="bg-panel" onClick={() => setForm('join')}>Join with a code</Button>
+    <AppShell title="Study groups" actions={list?.length ? (
+      <div className="flex flex-row-reverse gap-2 max-lg:w-full max-lg:justify-end lg:flex-row">
+        <Button variant="ghost" onClick={() => setForm('join')}>Join with a code</Button>
         <Button onClick={() => setForm('create')}>New group</Button>
       </div>
     ) : undefined}>
@@ -103,21 +128,21 @@ export const StudyGroups: React.FC<{ groupId?: string }> = ({ groupId }) => {
   return (
     <AppShell
       mode="fill"
+      inlineActions
       title={(
         <span className="flex items-center gap-1">
-          <IconButton size="sm" icon={ArrowLeft} label="Back to groups" className="-ml-3 text-ink xl:hidden" onClick={() => navigate('/groups')} />
-          <span title={name} className="line-clamp-2 max-w-[calc(100vw-196px)] text-[21px] leading-[1.15] lg:max-w-[calc(100vw-560px)] lg:text-[30px] xl:line-clamp-1 xl:max-w-[calc(100vw-760px)] xl:text-[38px]">{name}</span>
+          <IconButton size="sm" icon={ArrowLeft} label="Back to groups" className="-ml-3 text-ink xl:hidden" onClick={() => navigate(ALL)} />
+          <span title={name} className="line-clamp-2 max-w-[calc(100vw-196px)] leading-[1.15] max-lg:text-[20px] lg:max-w-[calc(100vw-560px)] xl:line-clamp-1">{name}</span>
         </span>
       )}
       note={status && <span className="max-xl:pl-8">{status}</span>}
       actions={group && <>
-        {!details && <Button variant="secondary" className="hidden bg-panel xl:inline-flex" icon={copied ? Check : Copy} onClick={copyCode}>{copied ? 'Code copied' : 'Copy invite code'}</Button>}
         {meetingsEnabled && (
-          <Button variant="secondary" className="bg-panel max-lg:w-12 max-lg:px-0" title={meetLabel} aria-label={meetLabel} onClick={() => setMeeting(true)}>
+          <Button variant="secondary" className="max-lg:w-11 max-lg:px-0" title={meetLabel} aria-label={meetLabel} onClick={() => setMeeting(true)}>
             <Video className="h-5 w-5" strokeWidth={1.75} /><span className="max-lg:hidden">{meeting ? 'In meeting' : live.call.active ? 'Join meeting' : 'Meet'}</span>
           </Button>
         )}
-        <IconButton variant="secondary" className="bg-panel" icon={details ? X : Info} label={details ? 'Hide group details' : 'Show group details'} aria-expanded={details} onClick={() => setDetails(!details)} />
+        <IconButton icon={details ? X : Info} label={details ? 'Hide group details' : 'Show group details'} aria-expanded={details} onClick={() => setDetails(!details)} />
       </>}
     >
       <div className="flex min-h-0 flex-1 gap-5 max-lg:-mx-2 max-lg:-mb-2">
@@ -125,20 +150,20 @@ export const StudyGroups: React.FC<{ groupId?: string }> = ({ groupId }) => {
         {room.problem ? (
           <Card className="grid flex-1 place-items-center"><EmptyState pose="oops" title="This group didn't open" note={room.problem} action={<>
             <Button onClick={room.retry}>Try again</Button>
-            <Button variant="secondary" onClick={() => navigate('/groups')}>All groups</Button>
+            <Button variant="secondary" onClick={() => navigate(ALL)}>All groups</Button>
           </>} /></Card>
         ) : !group ? (
-          <Card role="status" className="grid flex-1 place-items-center text-muted"><span className="flex items-center gap-3"><Spinner />Opening the group</span></Card>
+          <ChatSkeleton />
         ) : (
           <>
             {/* Below xl the details take the chat's place; the chat stays mounted so a half-written message is kept. */}
             <GroupChat key={group.id} group={group} room={room} me={me} mySubjects={mySubjects} meeting={meeting} onMeet={() => setMeeting(true)} className={details ? 'hidden xl:flex' : 'flex'} />
-            {details && <GroupDetails group={group} room={room} me={me} mySubjects={mySubjects} copied={copied} onCopy={copyCode} onLeft={() => navigate('/groups')} className="flex-1 xl:w-[370px] xl:flex-none" />}
+            {details && <GroupDetails group={group} room={room} me={me} mySubjects={mySubjects} copied={copied} onCopy={copyCode} onLeft={() => navigate(ALL)} className="flex-1 xl:w-[340px] xl:flex-none" />}
           </>
         )}
       </div>
       {meetingsEnabled && meeting && group && (
-        <Suspense fallback={<div role="status" className="fixed inset-0 z-[60] grid place-items-center bg-tube text-white">Opening the meeting</div>}>
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-[60] grid place-items-center bg-ground text-muted">Opening the meeting</div>}>
           <MeetingRoom groupId={group.id} groupName={group.name} live={live} onClose={() => setMeeting(false)} />
         </Suspense>
       )}
